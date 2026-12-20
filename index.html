@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PokéGotchi</title>
+  </head>
+  <body>
+    <div id="bg-layer"></div>
+    <div id="time-overlay"></div>
+
+    <main id="stage">
+      <div id="fx-layer"></div>
+
+      <div id="pet-wrapper" title="Haz clic para acariciar">
+        <div id="egg-sprite" class="egg hidden">
+          <div class="egg-spot s1"></div>
+          <div class="egg-spot s2"></div>
+          <div class="egg-spot s3"></div>
+        </div>
+
+        <img id="pokemon-sprite" class="pokemon-sprite hidden" alt="Tu Pokémon" draggable="false" />
+        <div class="ground-shadow"></div>
+      </div>
+    </main>
+
+    <div id="evo-flash" class="evo-flash"></div>
+
+    <!-- HUD superior -->
+    <header class="hud-top">
+      <div class="glass-card stats">
+        <div class="species-header">
+          <strong id="species-name">🥚 Huevo Misterioso</strong>
+          <span id="species-age" class="age-pill">0%</span>
+        </div>
+        <div id="evo-hint" class="evo-hint">Acaricia el huevo o deja pasar el tiempo</div>
+
+        <div id="egg-stats">
+          <div class="stat">
+            <div class="stat-label"><span>🥚 Incubación</span><span id="val-egg">0%</span></div>
+            <div class="bar"><div id="bar-egg" class="fill energy"></div></div>
+          </div>
+        </div>
+
+        <div id="pokemon-stats" class="hidden-block">
+          <div class="stat">
+            <div class="stat-label"><span>🍎 Hambre</span><span id="val-hunger">80%</span></div>
+            <div class="bar"><div id="bar-hunger" class="fill hunger"></div></div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span>💖 Amistad</span><span id="val-friendship">50%</span></div>
+            <div class="bar"><div id="bar-friendship" class="fill friendship"></div></div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span>⚡ Energía</span><span id="val-energy">90%</span></div>
+            <div class="bar"><div id="bar-energy" class="fill energy"></div></div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><span>🫧 Higiene</span><span id="val-hygiene">95%</span></div>
+            <div class="bar"><div id="bar-hygiene" class="fill hygiene"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-pokedex" class="glass-btn" title="Abrir Pokédex">📖 Pokédex <span id="dex-count">0/62</span></button>
+        <button id="btn-stones" class="glass-btn" title="Ver piedras evolutivas">🎒 Piedras <span id="stone-count">0</span></button>
+        <button id="btn-account" class="glass-btn" title="Sincronizar partida en la nube">☁️ Cuenta</button>
+        <button id="btn-sound" class="glass-btn" title="Activar o silenciar sonido">🔊 Sonido</button>
+        <button id="btn-time" class="glass-btn" title="Cambiar ambiente">☀️ Día</button>
+      </div>
+    </header>
+
+    <!-- Modal Pokédex -->
+    <div id="pokedex-modal" class="modal-backdrop hidden-block">
+      <div class="glass-card pokedex-panel">
+        <div class="pokedex-header">
+          <div>
+            <h2>📖 Pokédex</h2>
+            <p id="dex-subtitle">0 de 62 Pokémon registrados</p>
+          </div>
+          <button id="btn-close-dex" class="glass-btn">✕</button>
+        </div>
+        <div id="pokedex-grid" class="pokedex-grid"></div>
+      </div>
+    </div>
+
+    <!-- Modal Mochila de Piedras -->
+    <div id="stones-modal" class="modal-backdrop hidden-block">
+      <div class="glass-card pokedex-panel">
+        <div class="pokedex-header">
+          <div>
+            <h2>🎒 Piedras Evolutivas</h2>
+            <p>Usa 🔍 Explorar para encontrar piedras en la pradera</p>
+          </div>
+          <button id="btn-close-stones" class="glass-btn">✕</button>
+        </div>
+        <div id="stones-grid" class="pokedex-grid"></div>
+      </div>
+    </div>
+
+    <!-- Modal Cuenta / Nube -->
+    <div id="account-modal" class="modal-backdrop hidden-block">
+      <div class="glass-card pokedex-panel account-panel">
+        <div class="pokedex-header">
+          <div>
+            <h2>☁️ Guardado en la Nube</h2>
+            <p id="account-status">Modo local (sin sesión)</p>
+          </div>
+          <button id="btn-close-account" class="glass-btn">✕</button>
+        </div>
+
+        <div id="account-logged-out" class="account-box">
+          <p class="account-copy">
+            Introduce tu correo para recibir un enlace mágico. Cada jugador tendrá su propia partida separada aunque borre los datos del navegador.
+          </p>
+          <form id="account-form" class="account-form">
+            <input
+              id="account-email"
+              type="email"
+              required
+              placeholder="tu-correo@ejemplo.com"
+              class="account-input"
+            />
+            <button type="submit" class="glass-btn">Enviar enlace</button>
+          </form>
+        </div>
+
+        <div id="account-logged-in" class="account-box hidden-block">
+          <p class="account-copy">Sesión activa como <strong id="account-email-label"></strong></p>
+          <div class="account-actions">
+            <button id="btn-sync-now" class="glass-btn">🔄 Sincronizar ahora</button>
+            <button id="btn-logout" class="glass-btn">Cerrar sesión</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="sleep-badge" class="sleep-badge hidden">💤 Durmiendo...</div>
+    <div id="status-toast" class="toast hidden"></div>
+
+    <!-- Dock inferior -->
+    <footer class="hud-bottom">
+      <div class="glass-dock">
+        <button id="btn-pet" class="dock-btn">✋<span id="lbl-pet">Dar Calor</span></button>
+        <button id="btn-berry" class="dock-btn">🫐<span>Dar Baya</span></button>
+        <button id="btn-clean" class="dock-btn">🫧<span>Limpiar</span></button>
+        <button id="btn-explore" class="dock-btn">🔍<span id="lbl-explore">Explorar (3/3)</span></button>
+        <button id="btn-sleep" class="dock-btn">🌙<span>Dormir</span></button>
+        <button id="btn-hatch" class="dock-btn evo-btn" style="display: none;">🐣<span>Eclosionar</span></button>
+        <button id="btn-evolve" class="dock-btn evo-btn" style="display: none;">✨<span>Evolucionar</span></button>
+        <button id="btn-farewell" class="dock-btn farewell-btn" style="display: none;">🕊️<span>Despedir</span></button>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
