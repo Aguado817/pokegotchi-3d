@@ -5,6 +5,8 @@ import {
   ALL_SPECIES_LIST,
   STONES,
   ALL_STONES_LIST,
+  STONE_PRICE,
+  SHOP_ITEMS,
   getSpriteUrl,
   getFallbackSpriteUrl,
 } from './species.js';
@@ -29,6 +31,7 @@ const petWrapper = document.getElementById('pet-wrapper');
 const fxLayer = document.getElementById('fx-layer');
 const toastEl = document.getElementById('status-toast');
 const flashEl = document.getElementById('evo-flash');
+const shopModal = document.getElementById('shop-modal');
 const dexModal = document.getElementById('pokedex-modal');
 const stonesModal = document.getElementById('stones-modal');
 const accountModal = document.getElementById('account-modal');
@@ -141,6 +144,59 @@ function loadCurrentSprite() {
     spriteEl.onerror = null;
     spriteEl.src = getFallbackSpriteUrl(sp.dexId);
   };
+}
+
+function renderShop() {
+  const balanceEl = document.getElementById('shop-balance');
+  const itemsGrid = document.getElementById('shop-items-grid');
+  const stonesGrid = document.getElementById('shop-stones-grid');
+  if (!itemsGrid || !stonesGrid) return;
+
+  const coins = game.data.coins || 0;
+  const sp = game.getCurrentSpecies();
+
+  if (balanceEl) {
+    balanceEl.textContent = `Saldo disponible: ${coins} 💰`;
+  }
+
+  itemsGrid.innerHTML = SHOP_ITEMS.map((item) => {
+    const canAfford = coins >= item.price;
+    return `
+      <div
+        class="dex-card ${canAfford ? 'unlocked' : 'locked'}"
+        data-item-id="${item.id}"
+        style="cursor: pointer;"
+      >
+        <div class="stone-emoji">${item.emoji}</div>
+        <div class="dex-name">${item.name}</div>
+        <div class="dex-num" style="margin-bottom: 4px;">${item.desc}</div>
+        <div class="dex-num" style="font-weight: 700; color: ${canAfford ? '#fde047' : '#cbd5e1'};">
+          Comprar · ${item.price} 💰
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  stonesGrid.innerHTML = ALL_STONES_LIST.map((st) => {
+    const count = game.getStoneCount(st.id);
+    const canAfford = coins >= STONE_PRICE;
+    const isNeeded = !game.data.isEgg && sp.reqStone === st.id;
+    return `
+      <div
+        class="dex-card ${canAfford ? 'unlocked' : 'locked'} ${isNeeded ? 'crowned' : ''}"
+        data-stone-id="${st.id}"
+        style="cursor: pointer;"
+      >
+        ${isNeeded ? '<span class="dex-crown" title="Necesaria para tu Pokémon actual">⭐</span>' : ''}
+        <div class="stone-emoji">${st.emoji}</div>
+        <div class="dex-name">${st.name}</div>
+        <div class="dex-num">Tienes: x${count}</div>
+        <div class="dex-num" style="font-weight: 700; color: ${canAfford ? '#fde047' : '#cbd5e1'};">
+          Comprar · ${STONE_PRICE} 💰
+        </div>
+      </div>
+    `;
+  }).join('');
 }
 
 function renderPokedex() {
@@ -466,8 +522,42 @@ document.getElementById('btn-sleep')?.addEventListener('click', () => {
   updateUI();
 });
 
+// --- TIENDA ---
 document.getElementById('btn-coins')?.addEventListener('click', () => {
-  showToast(`💰 Tienes ${game.data.coins || 0} Pokécuartos (¡Tienda próximamente!)`);
+  renderShop();
+  openModal(shopModal);
+});
+
+document.getElementById('btn-close-shop')?.addEventListener('click', () => closeModal(shopModal));
+shopModal?.addEventListener('click', (e) => {
+  if (e.target === shopModal) closeModal(shopModal);
+});
+
+document.getElementById('shop-items-grid')?.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-item-id]');
+  if (!card) return;
+  const res = game.buyItem(card.dataset.itemId);
+  showToast(res.msg);
+  if (res.ok) {
+    sound.playExplore(Boolean(res.leveledUp));
+    triggerPetAnimation('jump');
+    spawnFX([res.item.emoji, '✨'], 8);
+    updateUI();
+    renderShop();
+  }
+});
+
+document.getElementById('shop-stones-grid')?.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-stone-id]');
+  if (!card) return;
+  const res = game.buyStone(card.dataset.stoneId);
+  showToast(res.msg);
+  if (res.ok) {
+    sound.playExplore(true);
+    spawnFX([res.stone.emoji, '✨'], 8);
+    updateUI();
+    renderShop();
+  }
 });
 
 document.getElementById('btn-sound')?.addEventListener('click', () => {
@@ -591,6 +681,7 @@ async function initAuth() {
   }
 }
 
+closeModal(shopModal);
 closeModal(dexModal);
 closeModal(stonesModal);
 closeModal(accountModal);
