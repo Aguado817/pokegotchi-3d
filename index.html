@@ -86,7 +86,7 @@
       </div>
     </header>
 
-    <!-- Modal Tienda -->
+    <!-- Modal Tienda con Pestañas -->
     <div id="shop-modal" class="modal-backdrop hidden-block">
       <div class="glass-card pokedex-panel">
         <div class="pokedex-header">
@@ -97,14 +97,17 @@
           <button id="btn-close-shop" class="glass-btn">✕</button>
         </div>
 
-        <h3 style="margin: 10px 0 8px; font-size: 0.95rem; opacity: 0.9;">Consumibles (uso inmediato)</h3>
-        <div id="shop-items-grid" class="pokedex-grid"></div>
+        <div class="shop-tabs">
+          <button class="shop-tab active" data-shop-tab="items">🎒 Objetos <span id="tab-count-items">(3)</span></button>
+          <button class="shop-tab" data-shop-tab="stones">💎 Piedras <span id="tab-count-stones">(6)</span></button>
+          <button class="shop-tab" data-shop-tab="habitats">🏞️ Hábitats <span id="tab-count-habitats">(6)</span></button>
+        </div>
 
-        <h3 style="margin: 16px 0 8px; font-size: 0.95rem; opacity: 0.9;">Piedras Evolutivas</h3>
-        <div id="shop-stones-grid" class="pokedex-grid"></div>
-
-        <h3 style="margin: 16px 0 8px; font-size: 0.95rem; opacity: 0.9;">🏞️ Hábitats (permanentes)</h3>
-        <div id="shop-habitats-grid" class="pokedex-grid"></div>
+        <div class="shop-grid-container">
+          <div id="shop-items-grid" class="pokedex-grid"></div>
+          <div id="shop-stones-grid" class="pokedex-grid hidden-block"></div>
+          <div id="shop-habitats-grid" class="pokedex-grid hidden-block"></div>
+        </div>
       </div>
     </div>
 
@@ -114,11 +117,39 @@
         <div class="pokedex-header">
           <div>
             <h2>📖 Pokédex</h2>
-            <p id="dex-subtitle">0 de 62 Pokémon registrados</p>
+            <p id="dex-subtitle">0 de 62 Pokémon registrados · Toca un Pokémon para ver su ficha</p>
           </div>
           <button id="btn-close-dex" class="glass-btn">✕</button>
         </div>
         <div id="pokedex-grid" class="pokedex-grid"></div>
+      </div>
+    </div>
+
+    <!-- Modal Ficha de Pokémon -->
+    <div id="dex-detail-modal" class="modal-backdrop hidden-block">
+      <div class="glass-card pokedex-panel dex-detail-panel">
+        <div class="pokedex-header">
+          <div>
+            <h2 id="detail-name">Pokémon</h2>
+            <p id="detail-num">#000</p>
+          </div>
+          <button id="btn-close-detail" class="glass-btn">✕</button>
+        </div>
+
+        <div class="dex-detail-hero">
+          <img id="detail-img" class="dex-detail-img" alt="Pokémon" />
+          <div id="detail-meta" class="dex-detail-meta"></div>
+        </div>
+
+        <div class="dex-detail-box">
+          <h3>📘 Información Pokédex</h3>
+          <p id="detail-lore">Cargando información...</p>
+        </div>
+
+        <div class="dex-detail-box">
+          <h3>✨ Tips de evolución</h3>
+          <ul id="detail-tips" class="dex-detail-tips"></ul>
+        </div>
       </div>
     </div>
 
