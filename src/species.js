@@ -9,6 +9,43 @@ export const STONES = {
 
 export const ALL_STONES_LIST = Object.values(STONES);
 
+export const STONE_PRICE = 500;
+
+export const SHOP_ITEMS = [
+  {
+    id: 'golden_berry',
+    name: 'Baya Dorada',
+    emoji: '🌟',
+    price: 150,
+    desc: 'Hambre y Amistad al 100%',
+  },
+  {
+    id: 'energy_potion',
+    name: 'Poción Energía',
+    emoji: '⚡',
+    price: 120,
+    desc: 'Restaura Energía al 100%',
+  },
+  {
+    id: 'rare_candy',
+    name: 'Caramelo Raro',
+    emoji: '🍬',
+    price: 300,
+    desc: 'Sube +1 nivel al instante',
+  },
+];
+
+export const HABITATS = {
+  meadow: { id: 'meadow', name: 'Pradera', emoji: '🌿', price: 0 },
+  beach: { id: 'beach', name: 'Playa Tropical', emoji: '🏖️', price: 600 },
+  forest: { id: 'forest', name: 'Bosque Místico', emoji: '🌲', price: 750 },
+  cave: { id: 'cave', name: 'Cueva Cristalina', emoji: '🪨', price: 900 },
+  snow: { id: 'snow', name: 'Cumbre Nevada', emoji: '❄️', price: 1050 },
+  space: { id: 'space', name: 'Espacio Estelar', emoji: '🌌', price: 1500 },
+};
+
+export const ALL_HABITATS_LIST = Object.values(HABITATS);
+
 export const PERSONALITIES = {
   alegre: {
     id: 'alegre',
