@@ -1,8 +1,18 @@
-import { SPECIES, STARTER_IDS, STONES, ALL_STONES_LIST } from './species.js';
+import {
+  SPECIES,
+  STARTER_IDS,
+  STONES,
+  ALL_STONES_LIST,
+  PERSONALITIES,
+  ALL_PERSONALITIES_LIST,
+} from './species.js';
 import { loadCloudSave, upsertCloudSave } from './cloudSave.js';
 
 const STORAGE_KEY = 'pokegotchi_save_v3';
 export const MAX_EXPLORES_PER_DAY = 3;
+export const MAX_LEVEL = 50;
+export const MIN_FAREWELL_LEVEL = 30;
+const CARE_REWARD_COOLDOWN_MS = 15000;
 
 function getTodayKey() {
   const now = new Date();
@@ -23,11 +33,17 @@ function createEmptyStones() {
   };
 }
 
+function pickRandomPersonalityId() {
+  const chosen = ALL_PERSONALITIES_LIST[Math.floor(Math.random() * ALL_PERSONALITIES_LIST.length)];
+  return chosen.id;
+}
+
 export class GameState {
   constructor() {
     this.cloudUserId = null;
     this.cloudSyncTimer = null;
     this.onCloudSync = null;
+    this.careCooldowns = { pet: 0, feed: 0, clean: 0 };
 
     this.data = this.load();
     this.applyElapsedTime();
@@ -37,6 +53,7 @@ export class GameState {
     const pokedex = existing?.pokedex ?? [];
     const completedFinals = existing?.completedFinals ?? [];
     const stones = { ...createEmptyStones(), ...(existing?.stones ?? {}) };
+    const coins = Number(existing?.coins) || 0;
     const today = getTodayKey();
     const exploresUsedToday = existing?.exploreDate === today ? (existing.exploresUsedToday ?? 0) : 0;
 
@@ -48,12 +65,16 @@ export class GameState {
       isEgg: true,
       eggProgress: 0,
       speciesId: chosenStarter,
+      personalityId: pickRandomPersonalityId(),
+      level: 1,
+      exp: 0,
       ageHours: 0,
       hunger: 80,
       friendship: 50,
       energy: 90,
       hygiene: 95,
       isSleeping: false,
+      coins,
       pokedex,
       completedFinals,
       stones,
@@ -71,6 +92,7 @@ export class GameState {
     merged.completedFinals = Array.isArray(parsed?.completedFinals)
       ? [...new Set(parsed.completedFinals)]
       : [];
+    merged.coins = Math.max(0, Math.floor(Number(parsed?.coins) || 0));
 
     const today = getTodayKey();
     if (merged.exploreDate !== today) {
@@ -84,6 +106,32 @@ export class GameState {
       merged.eggProgress = 0;
     }
 
+    if (!PERSONALITIES[merged.personalityId]) {
+      merged.personalityId = pickRandomPersonalityId();
+    }
+
+    // Migración automática de partidas antiguas (horas -> nivel)
+    if (typeof parsed?.level !== 'number' || Number.isNaN(parsed.level)) {
+      if (merged.isEgg) {
+        merged.level = 1;
+        merged.exp = 0;
+      } else {
+        const sp = SPECIES[merged.speciesId];
+        const isFinal = !sp.nextId && !sp.nextIds;
+        const isMid = !STARTER_IDS.includes(merged.speciesId) && !isFinal;
+        let migratedLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round((Number(merged.ageHours) || 0) * 2)));
+        if (isMid) migratedLevel = Math.max(20, migratedLevel);
+        if (isFinal) migratedLevel = Math.max(MIN_FAREWELL_LEVEL, migratedLevel);
+        merged.level = migratedLevel;
+        merged.exp = 0;
+      }
+    } else {
+      merged.level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(parsed.level)));
+      merged.exp = Math.max(0, Math.floor(Number(parsed?.exp) || 0));
+      if (merged.level >= MAX_LEVEL) merged.exp = 0;
+    }
+
+    merged.ageHours = Number(merged.ageHours) || 0;
     merged.lastUpdated = Number(merged.lastUpdated) || Date.now();
     return merged;
   }
@@ -163,6 +211,69 @@ export class GameState {
     return Math.max(min, Math.min(max, v));
   }
 
+  getPersonality() {
+    return PERSONALITIES[this.data.personalityId] || PERSONALITIES.alegre;
+  }
+
+  getExpForNextLevel(level = this.data.level) {
+    if (level >= MAX_LEVEL) return 0;
+    return 100 + level * 10;
+  }
+
+  getExpProgressPercent() {
+    if (this.data.level >= MAX_LEVEL) return 100;
+    const needed = this.getExpForNextLevel(this.data.level);
+    return Math.min(100, Math.round((this.data.exp / needed) * 100));
+  }
+
+  addExp(baseAmount) {
+    if (this.data.isEgg || this.data.level >= MAX_LEVEL || baseAmount <= 0) {
+      return { expGained: 0, leveledUp: false, levelsGained: 0, newLevel: this.data.level };
+    }
+
+    const mult = this.getPersonality().id === 'alegre' ? 1.2 : 1;
+    const expGained = Math.round(baseAmount * mult);
+    this.data.exp += expGained;
+
+    let levelsGained = 0;
+    while (this.data.level < MAX_LEVEL) {
+      const needed = this.getExpForNextLevel(this.data.level);
+      if (this.data.exp < needed) break;
+      this.data.exp -= needed;
+      this.data.level += 1;
+      levelsGained += 1;
+    }
+
+    if (this.data.level >= MAX_LEVEL) {
+      this.data.level = MAX_LEVEL;
+      this.data.exp = 0;
+    }
+
+    return {
+      expGained,
+      leveledUp: levelsGained > 0,
+      levelsGained,
+      newLevel: this.data.level,
+    };
+  }
+
+  addCoins(baseAmount) {
+    if (baseAmount <= 0) return 0;
+    const mult = this.getPersonality().id === 'energico' ? 1.25 : 1;
+    const gained = Math.round(baseAmount * mult);
+    this.data.coins = (this.data.coins || 0) + gained;
+    return gained;
+  }
+
+  canReceiveCareReward(actionKey) {
+    const now = Date.now();
+    if (now - (this.careCooldowns[actionKey] || 0) >= CARE_REWARD_COOLDOWN_MS) {
+      this.careCooldowns[actionKey] = now;
+      return true;
+    }
+    return false;
+  }
+
   refreshExploreCounter() {
     const today = getTodayKey();
     if (this.data.exploreDate !== today) {
@@ -196,9 +307,10 @@ export class GameState {
       this.data.eggProgress = this.clamp(this.data.eggProgress + hours * 20);
     } else {
       this.data.ageHours += hours;
+      const sleepRate = this.getPersonality().id === 'dormilon' ? 50 : 25;
 
       if (this.data.isSleeping) {
-        this.data.energy = this.clamp(this.data.energy + hours * 25);
+        this.data.energy = this.clamp(this.data.energy + hours * sleepRate);
         this.data.hunger = this.clamp(this.data.hunger - hours * 2);
         this.data.hygiene = this.clamp(this.data.hygiene - hours * 1.5);
       } else {
@@ -229,7 +341,9 @@ export class GameState {
     if (!this.canHatch()) return null;
     this.data.isEgg = false;
     this.data.eggProgress = 100;
-    this.data.ageHours = 0.1;
+    this.data.level = 1;
+    this.data.exp = 0;
+    this.data.ageHours = 0;
     this.data.hunger = 85;
     this.data.friendship = 60;
     this.data.energy = 95;
@@ -245,13 +359,13 @@ export class GameState {
     if (!hasNext) return [];
 
     const missing = [];
+    if (sp.reqLevel && this.data.level < sp.reqLevel) {
+      missing.push(`Nv. ${sp.reqLevel} (actual: ${this.data.level})`);
+    }
     if (Math.round(this.data.hunger) < 100) missing.push(`Hambre 100% (${Math.round(this.data.hunger)}%)`);
     if (Math.round(this.data.friendship) < 100) missing.push(`Amistad 100% (${Math.round(this.data.friendship)}%)`);
     if (Math.round(this.data.hygiene) < 100) missing.push(`Higiene 100% (${Math.round(this.data.hygiene)}%)`);
     if (Math.round(this.data.energy) < 75) missing.push(`Energía ≥75% (${Math.round(this.data.energy)}%)`);
-    if (sp.reqAgeHours && this.data.ageHours < sp.reqAgeHours) {
-      missing.push(`Edad ${sp.reqAgeHours}h (${this.data.ageHours.toFixed(1)}h)`);
-    }
     if (sp.reqStone && this.getStoneCount(sp.reqStone) < 1) {
       missing.push(`${STONES[sp.reqStone].emoji} ${STONES[sp.reqStone].name}`);
     }
@@ -283,6 +397,7 @@ export class GameState {
     this.data.speciesId = nextId;
     this.data.hunger = 75;
     this.data.hygiene = 80;
+    this.addCoins(150);
     this.registerDex(nextId);
     this.save();
     return this.getCurrentSpecies();
@@ -292,7 +407,7 @@ export class GameState {
     if (this.data.isEgg) return false;
     const sp = this.getCurrentSpecies();
     const isFinal = !sp.nextId && !sp.nextIds;
-    return isFinal && this.data.friendship >= 100;
+    return isFinal && Math.round(this.data.friendship) >= 100 && this.data.level >= MIN_FAREWELL_LEVEL;
   }
 
   completeAndStartNewEgg() {
@@ -302,6 +417,7 @@ export class GameState {
     if (!this.data.completedFinals.includes(finishedId)) {
       this.data.completedFinals.push(finishedId);
     }
+    this.addCoins(300);
     this.data = this.createNewEggData(this.data);
     this.save();
     return this.getCurrentSpecies();
@@ -322,30 +438,99 @@ export class GameState {
     if (this.data.isSleeping) {
       return { ok: false, msg: '💤 Está durmiendo... despiértalo para acariciarlo' };
     }
+
     this.data.friendship = this.clamp(this.data.friendship + 10);
     this.data.energy = this.clamp(this.data.energy - 2);
+
+    let extra = '';
+    let leveledUp = false;
+    if (this.canReceiveCareReward('pet')) {
+      const expRes = this.addExp(15);
+      const coins = this.addCoins(5);
+      leveledUp = expRes.leveledUp;
+      extra = expRes.leveledUp
+        ? ` (+${expRes.expGained} EXP, +${coins} 💰 · ¡Subió a Nv. ${expRes.newLevel}!)`
+        : ` (+${expRes.expGained} EXP, +${coins} 💰)`;
+    }
+
     this.save();
-    return { ok: true, msg: '💖 ¡Le encanta que lo acaricies!' };
+    return { ok: true, leveledUp, msg: `💖 ¡Le encanta que lo acaricies!${extra}` };
   }
 
   feed() {
     this.applyElapsedTime();
     if (this.data.isEgg) return { ok: false, msg: '🥚 El huevo aún no puede comer bayas' };
     if (this.data.isSleeping) return { ok: false, msg: '💤 Despiértalo primero para darle una baya' };
-    this.data.hunger = this.clamp(this.data.hunger + 22);
-    this.data.friendship = this.clamp(this.data.friendship + 4);
+
+    const isGloton = this.getPersonality().id === 'gloton';
+    this.data.hunger = this.clamp(this.data.hunger + (isGloton ? 34 : 22));
+    this.data.friendship = this.clamp(this.data.friendship + (isGloton ? 8 : 4));
+
+    let extra = '';
+    let leveledUp = false;
+    if (this.canReceiveCareReward('feed')) {
+      const expRes = this.addExp(20);
+      const coins = this.addCoins(5);
+      leveledUp = expRes.leveledUp;
+      extra = expRes.leveledUp
+        ? ` (+${expRes.expGained} EXP, +${coins} 💰 · ¡Subió a Nv. ${expRes.newLevel}!)`
+        : ` (+${expRes.expGained} EXP, +${coins} 💰)`;
+    }
+
     this.save();
-    return { ok: true, msg: '🫐 ¡Ñam! La baya le ha sentado genial' };
+    return { ok: true, leveledUp, msg: `🫐 ¡Ñam! La baya le ha sentado genial${extra}` };
   }
 
   clean() {
     this.applyElapsedTime();
     if (this.data.isEgg) return { ok: false, msg: '🥚 El huevo ya está limpito' };
     if (this.data.isSleeping) return { ok: false, msg: '💤 Despiértalo primero para bañarlo' };
+
     this.data.hygiene = this.clamp(this.data.hygiene + 30);
     this.data.friendship = this.clamp(this.data.friendship + 3);
+
+    let extra = '';
+    let leveledUp = false;
+    if (this.canReceiveCareReward('clean')) {
+      const expRes = this.addExp(20);
+      const coins = this.addCoins(5);
+      leveledUp = expRes.leveledUp;
+      extra = expRes.leveledUp
+        ? ` (+${expRes.expGained} EXP, +${coins} 💰 · ¡Subió a Nv. ${expRes.newLevel}!)`
+        : ` (+${expRes.expGained} EXP, +${coins} 💰)`;
+    }
+
     this.save();
-    return { ok: true, msg: '🫧 ¡Qué reluciente ha quedado!' };
+    return { ok: true, leveledUp, msg: `🫧 ¡Qué reluciente ha quedado!${extra}` };
+  }
+
+  train() {
+    this.applyElapsedTime();
+    if (this.data.isEgg) return { ok: false, msg: '🥚 El huevo aún no puede entrenar' };
+    if (this.data.isSleeping) return { ok: false, msg: '💤 Despiértalo primero para entrenar' };
+
+    const energyCost = this.getPersonality().id === 'dormilon' ? 10 : 15;
+    if (this.data.energy < energyCost) {
+      return { ok: false, msg: `⚡ Necesita al menos ${energyCost}% de energía para entrenar` };
+    }
+
+    this.data.energy = this.clamp(this.data.energy - energyCost);
+    this.data.hygiene = this.clamp(this.data.hygiene - 5);
+    this.data.friendship = this.clamp(this.data.friendship + 6);
+
+    const expRes = this.addExp(160);
+    const coins = this.addCoins(40);
+    this.save();
+
+    const lvlTxt = expRes.leveledUp ? ` 🎉 ¡Subió a Nv. ${expRes.newLevel}!` : '';
+    return {
+      ok: true,
+      leveledUp: expRes.leveledUp,
+      newLevel: expRes.newLevel,
+      expGained: expRes.expGained,
+      coinsGained: coins,
+      msg: `🥊 ¡Gran entrenamiento! +${expRes.expGained} EXP · +${coins} 💰${lvlTxt}`,
+    };
   }
 
   explore() {
@@ -360,16 +545,20 @@ export class GameState {
     }
 
     this.data.exploresUsedToday += 1;
+    let expRes = { expGained: 0, leveledUp: false, newLevel: this.data.level };
+    const coins = this.addCoins(30);
+
     if (!this.data.isEgg) {
       this.data.energy = this.clamp(this.data.energy - 8);
       this.data.friendship = this.clamp(this.data.friendship + 5);
+      expRes = this.addExp(100);
     } else {
       this.data.eggProgress = this.clamp(this.data.eggProgress + 6);
     }
 
     let foundStone = null;
-    const roll = Math.random();
-    if (roll < 0.25) {
+    const stoneChance = this.getPersonality().id === 'curioso' ? 0.35 : 0.25;
+    if (Math.random() < stoneChance) {
       const sp = this.getCurrentSpecies();
       const neededStone = !this.data.isEgg && sp.reqStone ? STONES[sp.reqStone] : null;
       if (neededStone && Math.random() < 0.3) {
@@ -382,17 +571,22 @@ export class GameState {
 
     this.save();
 
+    const expTxt = expRes.expGained > 0 ? `+${expRes.expGained} EXP, ` : '';
+    const lvlTxt = expRes.leveledUp ? ` 🎉 ¡Nv. ${expRes.newLevel}!` : '';
+
     if (foundStone) {
       return {
         ok: true,
         foundStone,
-        msg: `${foundStone.emoji} ¡Encontraste una ${foundStone.name}!`,
+        leveledUp: expRes.leveledUp,
+        msg: `${foundStone.emoji} ¡Encontraste una ${foundStone.name}! (${expTxt}+${coins} 💰)${lvlTxt}`,
       };
     }
     return {
       ok: true,
       foundStone: null,
-      msg: '🌿 Exploraste la pradera, esta vez no había piedras',
+      leveledUp: expRes.leveledUp,
+      msg: `🌿 Exploración completada (${expTxt}+${coins} 💰)${lvlTxt}`,
     };
   }
 
