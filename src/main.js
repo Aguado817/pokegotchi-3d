@@ -7,6 +7,7 @@ import {
   ALL_STONES_LIST,
   STONE_PRICE,
   SHOP_ITEMS,
+  ALL_HABITATS_LIST,
   getSpriteUrl,
   getFallbackSpriteUrl,
 } from './species.js';
@@ -146,10 +147,19 @@ function loadCurrentSprite() {
   };
 }
 
+function updateHabitat() {
+  const active = game.data.activeHabitat || 'meadow';
+  ALL_HABITATS_LIST.forEach((h) => {
+    document.body.classList.remove(`habitat-${h.id}`);
+  });
+  document.body.classList.add(`habitat-${active}`);
+}
+
 function renderShop() {
   const balanceEl = document.getElementById('shop-balance');
   const itemsGrid = document.getElementById('shop-items-grid');
   const stonesGrid = document.getElementById('shop-stones-grid');
+  const habitatsGrid = document.getElementById('shop-habitats-grid');
   if (!itemsGrid || !stonesGrid) return;
 
   const coins = game.data.coins || 0;
@@ -197,6 +207,44 @@ function renderShop() {
       </div>
     `;
   }).join('');
+
+  if (habitatsGrid) {
+    const unlocked = game.data.unlockedHabitats || ['meadow'];
+    const active = game.data.activeHabitat || 'meadow';
+
+    habitatsGrid.innerHTML = ALL_HABITATS_LIST.map((hab) => {
+      const isUnlocked = unlocked.includes(hab.id);
+      const isActive = active === hab.id;
+      const canAfford = coins >= hab.price;
+      const label = isActive
+        ? 'Equipado ✓'
+        : isUnlocked
+          ? 'Equipar'
+          : `Comprar · ${hab.price} 💰`;
+      const color = isActive
+        ? '#4ade80'
+        : isUnlocked
+          ? '#38bdf8'
+          : canAfford
+            ? '#fde047'
+            : '#cbd5e1';
+
+      return `
+        <div
+          class="dex-card ${isUnlocked || canAfford ? 'unlocked' : 'locked'} ${isActive ? 'crowned' : ''}"
+          data-habitat-id="${hab.id}"
+          style="cursor: pointer;"
+        >
+          ${isActive ? '<span class="dex-crown" title="Hábitat activo">✓</span>' : ''}
+          <div class="stone-emoji">${hab.emoji}</div>
+          <div class="dex-name">${hab.name}</div>
+          <div class="dex-num" style="font-weight: 700; color: ${color};">
+            ${label}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
 }
 
 function renderPokedex() {
@@ -366,6 +414,7 @@ function updateUI() {
     document.getElementById('sleep-badge').classList.toggle('hidden', !d.isSleeping);
   }
 
+  updateHabitat();
   updateLighting();
   updateSoundButton();
   updateAccountUI();
@@ -555,6 +604,19 @@ document.getElementById('shop-stones-grid')?.addEventListener('click', (e) => {
   if (res.ok) {
     sound.playExplore(true);
     spawnFX([res.stone.emoji, '✨'], 8);
+    updateUI();
+    renderShop();
+  }
+});
+
+document.getElementById('shop-habitats-grid')?.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-habitat-id]');
+  if (!card) return;
+  const res = game.buyOrEquipHabitat(card.dataset.habitatId);
+  showToast(res.msg);
+  if (res.ok) {
+    sound.playExplore(!res.equippedOnly);
+    spawnFX([res.habitat.emoji, '✨'], 8);
     updateUI();
     renderShop();
   }
