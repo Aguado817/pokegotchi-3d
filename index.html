@@ -1,18 +1,18 @@
 <!doctype html>
 <html lang="es">
-    <link rel="manifest" href="/manifest.webmanifest" />
-  <meta name="theme-color" content="#1e293b" />
-  <script>
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/sw.js").catch(() => {});
-      });
-    }
-  </script>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PokéGotchi</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#1e293b" />
+    <script>
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("/sw.js").catch(() => {});
+        });
+      }
+    </script>
   </head>
   <body>
     <div id="bg-layer"></div>
@@ -42,6 +42,7 @@
           <strong id="species-name">🥚 Huevo Misterioso</strong>
           <span id="species-age" class="age-pill">0%</span>
         </div>
+        <div id="personality-badge" class="evo-hint hidden-block" style="opacity: 0.9; font-weight: 600;"></div>
         <div id="evo-hint" class="evo-hint">Acaricia el huevo o deja pasar el tiempo</div>
 
         <div id="egg-stats">
@@ -52,6 +53,10 @@
         </div>
 
         <div id="pokemon-stats" class="hidden-block">
+          <div class="stat">
+            <div class="stat-label"><span>⭐ EXP</span><span id="val-exp">0/110</span></div>
+            <div class="bar"><div id="bar-exp" class="fill" style="background: linear-gradient(90deg, #38bdf8, #818cf8);"></div></div>
+          </div>
           <div class="stat">
             <div class="stat-label"><span>🍎 Hambre</span><span id="val-hunger">80%</span></div>
             <div class="bar"><div id="bar-hunger" class="fill hunger"></div></div>
@@ -72,6 +77,7 @@
       </div>
 
       <div class="top-actions">
+        <button id="btn-coins" class="glass-btn" title="Pokécuartos">💰 <span id="coins-count">0</span></button>
         <button id="btn-pokedex" class="glass-btn" title="Abrir Pokédex">📖 Pokédex <span id="dex-count">0/62</span></button>
         <button id="btn-stones" class="glass-btn" title="Ver piedras evolutivas">🎒 Piedras <span id="stone-count">0</span></button>
         <button id="btn-account" class="glass-btn" title="Sincronizar partida en la nube">☁️ Cuenta</button>
@@ -154,6 +160,7 @@
         <button id="btn-pet" class="dock-btn">✋<span id="lbl-pet">Dar Calor</span></button>
         <button id="btn-berry" class="dock-btn">🫐<span>Dar Baya</span></button>
         <button id="btn-clean" class="dock-btn">🫧<span>Limpiar</span></button>
+        <button id="btn-train" class="dock-btn">🥊<span>Entrenar</span></button>
         <button id="btn-explore" class="dock-btn">🔍<span id="lbl-explore">Explorar (3/3)</span></button>
         <button id="btn-sleep" class="dock-btn">🌙<span>Dormir</span></button>
         <button id="btn-hatch" class="dock-btn evo-btn" style="display: none;">🐣<span>Eclosionar</span></button>
