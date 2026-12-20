@@ -3,6 +3,9 @@ import {
   STARTER_IDS,
   STONES,
   ALL_STONES_LIST,
+  STONE_PRICE,
+  SHOP_ITEMS,
+  HABITATS,
   PERSONALITIES,
   ALL_PERSONALITIES_LIST,
 } from './species.js';
@@ -54,6 +57,11 @@ export class GameState {
     const completedFinals = existing?.completedFinals ?? [];
     const stones = { ...createEmptyStones(), ...(existing?.stones ?? {}) };
     const coins = Number(existing?.coins) || 0;
+    const unlockedHabitats =
+      Array.isArray(existing?.unlockedHabitats) && existing.unlockedHabitats.length > 0
+        ? [...new Set(['meadow', ...existing.unlockedHabitats])]
+        : ['meadow'];
+    const activeHabitat = HABITATS[existing?.activeHabitat] ? existing.activeHabitat : 'meadow';
     const today = getTodayKey();
     const exploresUsedToday = existing?.exploreDate === today ? (existing.exploresUsedToday ?? 0) : 0;
 
@@ -75,6 +83,8 @@ export class GameState {
       hygiene: 95,
       isSleeping: false,
       coins,
+      unlockedHabitats,
+      activeHabitat,
       pokedex,
       completedFinals,
       stones,
@@ -93,6 +103,13 @@ export class GameState {
       ? [...new Set(parsed.completedFinals)]
       : [];
     merged.coins = Math.max(0, Math.floor(Number(parsed?.coins) || 0));
+    merged.unlockedHabitats = Array.isArray(parsed?.unlockedHabitats)
+      ? [...new Set(['meadow', ...parsed.unlockedHabitats.filter((id) => Boolean(HABITATS[id]))])]
+      : ['meadow'];
+    merged.activeHabitat =
+      HABITATS[parsed?.activeHabitat] && merged.unlockedHabitats.includes(parsed.activeHabitat)
+        ? parsed.activeHabitat
+        : 'meadow';
 
     const today = getTodayKey();
     if (merged.exploreDate !== today) {
@@ -587,6 +604,123 @@ export class GameState {
       foundStone: null,
       leveledUp: expRes.leveledUp,
       msg: `🌿 Exploración completada (${expTxt}+${coins} 💰)${lvlTxt}`,
+    };
+  }
+
+  buyItem(itemId) {
+    this.applyElapsedTime();
+    const item = SHOP_ITEMS.find((i) => i.id === itemId);
+    if (!item) return { ok: false, msg: 'Objeto no encontrado' };
+
+    if ((this.data.coins || 0) < item.price) {
+      return { ok: false, msg: `💰 Necesitas ${item.price} Pokécuartos` };
+    }
+
+    if (this.data.isEgg) {
+      return { ok: false, msg: '🥚 Espera a que eclosione el huevo para usar esto' };
+    }
+
+    if (item.id === 'golden_berry') {
+      if (this.data.isSleeping) {
+        return { ok: false, msg: '💤 Despiértalo primero para darle la Baya Dorada' };
+      }
+      if (Math.round(this.data.hunger) >= 100 && Math.round(this.data.friendship) >= 100) {
+        return { ok: false, msg: '🌟 Ya tiene el Hambre y la Amistad al 100%' };
+      }
+      this.data.coins -= item.price;
+      this.data.hunger = 100;
+      this.data.friendship = 100;
+      this.save();
+      return { ok: true, item, msg: '🌟 ¡Baya Dorada usada! Hambre y Amistad al 100%' };
+    }
+
+    if (item.id === 'energy_potion') {
+      if (this.data.isSleeping) {
+        return { ok: false, msg: '💤 Despiértalo primero para usar la Poción' };
+      }
+      if (Math.round(this.data.energy) >= 100) {
+        return { ok: false, msg: '⚡ Ya tiene la Energía al 100%' };
+      }
+      this.data.coins -= item.price;
+      this.data.energy = 100;
+      this.save();
+      return { ok: true, item, msg: '⚡ ¡Poción usada! Energía restaurada al 100%' };
+    }
+
+    if (item.id === 'rare_candy') {
+      if (this.data.level >= MAX_LEVEL) {
+        return { ok: false, msg: `🍬 Ya está al nivel máximo (Nv. ${MAX_LEVEL})` };
+      }
+      this.data.coins -= item.price;
+      this.data.level = Math.min(MAX_LEVEL, this.data.level + 1);
+      if (this.data.level >= MAX_LEVEL) {
+        this.data.exp = 0;
+      } else {
+        const needed = this.getExpForNextLevel(this.data.level);
+        if (this.data.exp >= needed) this.data.exp = needed - 1;
+      }
+      this.save();
+      return {
+        ok: true,
+        item,
+        leveledUp: true,
+        newLevel: this.data.level,
+        msg: `🍬 ¡Caramelo Raro usado! Subió a Nv. ${this.data.level}`,
+      };
+    }
+
+    return { ok: false, msg: 'No se pudo usar el objeto' };
+  }
+
+  buyStone(stoneId) {
+    this.applyElapsedTime();
+    const stone = STONES[stoneId];
+    if (!stone) return { ok: false, msg: 'Piedra no encontrada' };
+
+    if ((this.data.coins || 0) < STONE_PRICE) {
+      return { ok: false, msg: `💰 Necesitas ${STONE_PRICE} Pokécuartos` };
+    }
+
+    this.data.coins -= STONE_PRICE;
+    this.data.stones[stone.id] = (this.data.stones[stone.id] || 0) + 1;
+    this.save();
+    return {
+      ok: true,
+      stone,
+      msg: `${stone.emoji} ¡Compraste una ${stone.name}! (Tienes x${this.data.stones[stone.id]})`,
+    };
+  }
+
+  buyOrEquipHabitat(habitatId) {
+    this.applyElapsedTime();
+    const hab = HABITATS[habitatId];
+    if (!hab) return { ok: false, msg: 'Hábitat no encontrado' };
+
+    const isUnlocked = this.data.unlockedHabitats.includes(hab.id);
+    if (isUnlocked) {
+      this.data.activeHabitat = hab.id;
+      this.save();
+      return {
+        ok: true,
+        habitat: hab,
+        equippedOnly: true,
+        msg: `${hab.emoji} Hábitat cambiado a ${hab.name}`,
+      };
+    }
+
+    if ((this.data.coins || 0) < hab.price) {
+      return { ok: false, msg: `💰 Necesitas ${hab.price} Pokécuartos para ${hab.name}` };
+    }
+
+    this.data.coins -= hab.price;
+    this.data.unlockedHabitats.push(hab.id);
+    this.data.activeHabitat = hab.id;
+    this.save();
+    return {
+      ok: true,
+      habitat: hab,
+      equippedOnly: false,
+      msg: `${hab.emoji} ¡Desbloqueaste y equipaste ${hab.name}!`,
     };
   }
 
