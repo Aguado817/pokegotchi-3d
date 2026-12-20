@@ -2,6 +2,7 @@ import './style.css';
 import { GameState, MAX_EXPLORES_PER_DAY, MAX_LEVEL, MIN_FAREWELL_LEVEL } from './GameState.js';
 import {
   SPECIES,
+  STARTER_IDS,
   ALL_SPECIES_LIST,
   STONES,
   ALL_STONES_LIST,
@@ -25,6 +26,8 @@ const TIME_MODES = ['day', 'sunset', 'night'];
 let timeModeIndex = 0;
 let isAnimatingEvent = false;
 let currentSession = null;
+let activeShopTab = 'items';
+const pokeLoreCache = new Map();
 
 const eggEl = document.getElementById('egg-sprite');
 const spriteEl = document.getElementById('pokemon-sprite');
@@ -34,6 +37,7 @@ const toastEl = document.getElementById('status-toast');
 const flashEl = document.getElementById('evo-flash');
 const shopModal = document.getElementById('shop-modal');
 const dexModal = document.getElementById('pokedex-modal');
+const dexDetailModal = document.getElementById('dex-detail-modal');
 const stonesModal = document.getElementById('stones-modal');
 const accountModal = document.getElementById('account-modal');
 
@@ -155,6 +159,17 @@ function updateHabitat() {
   document.body.classList.add(`habitat-${active}`);
 }
 
+function setShopTab(tab) {
+  activeShopTab = tab;
+  document.querySelectorAll('.shop-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.shopTab === tab);
+  });
+
+  document.getElementById('shop-items-grid')?.classList.toggle('hidden-block', tab !== 'items');
+  document.getElementById('shop-stones-grid')?.classList.toggle('hidden-block', tab !== 'stones');
+  document.getElementById('shop-habitats-grid')?.classList.toggle('hidden-block', tab !== 'habitats');
+}
+
 function renderShop() {
   const balanceEl = document.getElementById('shop-balance');
   const itemsGrid = document.getElementById('shop-items-grid');
@@ -165,6 +180,10 @@ function renderShop() {
   const coins = game.data.coins || 0;
   const sp = game.getCurrentSpecies();
 
+  document.getElementById('tab-count-items').textContent = `(${SHOP_ITEMS.length})`;
+  document.getElementById('tab-count-stones').textContent = `(${ALL_STONES_LIST.length})`;
+  document.getElementById('tab-count-habitats').textContent = `(${ALL_HABITATS_LIST.length})`;
+
   if (balanceEl) {
     balanceEl.textContent = `Saldo disponible: ${coins} 💰`;
   }
@@ -173,9 +192,8 @@ function renderShop() {
     const canAfford = coins >= item.price;
     return `
       <div
-        class="dex-card ${canAfford ? 'unlocked' : 'locked'}"
+        class="dex-card clickable ${canAfford ? 'unlocked' : 'locked'}"
         data-item-id="${item.id}"
-        style="cursor: pointer;"
       >
         <div class="stone-emoji">${item.emoji}</div>
         <div class="dex-name">${item.name}</div>
@@ -193,9 +211,8 @@ function renderShop() {
     const isNeeded = !game.data.isEgg && sp.reqStone === st.id;
     return `
       <div
-        class="dex-card ${canAfford ? 'unlocked' : 'locked'} ${isNeeded ? 'crowned' : ''}"
+        class="dex-card clickable ${canAfford ? 'unlocked' : 'locked'} ${isNeeded ? 'crowned' : ''}"
         data-stone-id="${st.id}"
-        style="cursor: pointer;"
       >
         ${isNeeded ? '<span class="dex-crown" title="Necesaria para tu Pokémon actual">⭐</span>' : ''}
         <div class="stone-emoji">${st.emoji}</div>
@@ -231,9 +248,8 @@ function renderShop() {
 
       return `
         <div
-          class="dex-card ${isUnlocked || canAfford ? 'unlocked' : 'locked'} ${isActive ? 'crowned' : ''}"
+          class="dex-card clickable ${isUnlocked || canAfford ? 'unlocked' : 'locked'} ${isActive ? 'crowned' : ''}"
           data-habitat-id="${hab.id}"
-          style="cursor: pointer;"
         >
           ${isActive ? '<span class="dex-crown" title="Hábitat activo">✓</span>' : ''}
           <div class="stone-emoji">${hab.emoji}</div>
@@ -245,6 +261,122 @@ function renderShop() {
       `;
     }).join('');
   }
+
+  setShopTab(activeShopTab);
+}
+
+// --- FICHA DE POKÉMON EN POKÉDEX ---
+function findPreEvolution(speciesId) {
+  return ALL_SPECIES_LIST.find(
+    (s) => s.nextId === speciesId || (Array.isArray(s.nextIds) && s.nextIds.includes(speciesId))
+  );
+}
+
+function buildEvolutionTips(sp) {
+  const tips = [];
+  const pre = findPreEvolution(sp.id);
+
+  if (STARTER_IDS.includes(sp.id)) {
+    tips.push('🥚 Nace directamente al eclosionar un Huevo Misterioso.');
+  } else if (pre) {
+    const stoneTxt = pre.reqStone
+      ? ` + ${STONES[pre.reqStone].emoji} ${STONES[pre.reqStone].name}`
+      : '';
+    tips.push(
+      `⬆️ Evoluciona de <strong>${pre.name}</strong> al llegar a <strong>Nv. ${pre.reqLevel}</strong>${stoneTxt}.`
+    );
+  }
+
+  if (sp.nextId || sp.nextIds) {
+    const targetName = sp.nextIds
+      ? 'una de sus 8 Eeveeluciones'
+      : `<strong>${SPECIES[sp.nextId].name}</strong>`;
+    const stoneTxt = sp.reqStone
+      ? ` y tener una <strong>${STONES[sp.reqStone].emoji} ${STONES[sp.reqStone].name}</strong>`
+      : '';
+    tips.push(
+      `✨ Evoluciona a ${targetName} al alcanzar <strong>Nv. ${sp.reqLevel}</strong>${stoneTxt}.`
+    );
+    tips.push('💚 Cuidados para evolucionar: Hambre 100%, Amistad 100%, Higiene 100% y Energía ≥75%.');
+  } else {
+    tips.push(
+      `👑 Evolución final: llévalo al <strong>Nv. ${MIN_FAREWELL_LEVEL}</strong> y <strong>100% Amistad</strong> para despedirlo (+300 💰 y corona 👑).`
+    );
+  }
+
+  return tips;
+}
+
+async function fetchPokeLore(dexId) {
+  if (pokeLoreCache.has(dexId)) return pokeLoreCache.get(dexId);
+
+  try {
+    const res = await fetch(`https://pokeapi.co/api/v2/pokemon-species/${dexId}`);
+    if (!res.ok) throw new Error('API error');
+    const json = await res.json();
+
+    const genusEntry =
+      json.genera?.find((g) => g.language.name === 'es') ||
+      json.genera?.find((g) => g.language.name === 'en');
+    const flavorEntry =
+      json.flavor_text_entries?.find((f) => f.language.name === 'es') ||
+      json.flavor_text_entries?.find((f) => f.language.name === 'en');
+
+    const info = {
+      genus: genusEntry?.genus || 'Pokémon',
+      lore: (flavorEntry?.flavor_text || 'Sin descripción disponible.')
+        .replace(/[\n\f\r]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    };
+    pokeLoreCache.set(dexId, info);
+    return info;
+  } catch {
+    return {
+      genus: 'Pokémon',
+      lore: 'No se pudo cargar la descripción oficial en este momento.',
+    };
+  }
+}
+
+async function openPokemonDetail(speciesId) {
+  const sp = SPECIES[speciesId];
+  if (!sp) return;
+
+  const isUnlocked = game.data.pokedex.includes(sp.id);
+  const isCrowned = game.data.completedFinals.includes(sp.id);
+
+  document.getElementById('detail-name').textContent = isUnlocked
+    ? `${sp.emoji} ${sp.name}${isCrowned ? ' 👑' : ''}`
+    : '❓ Pokémon desconocido';
+  document.getElementById('detail-num').textContent = `#${String(sp.dexId).padStart(3, '0')}`;
+
+  const imgEl = document.getElementById('detail-img');
+  imgEl.src = getFallbackSpriteUrl(sp.dexId);
+  imgEl.classList.toggle('locked-img', !isUnlocked);
+
+  const metaEl = document.getElementById('detail-meta');
+  const loreEl = document.getElementById('detail-lore');
+  const tipsEl = document.getElementById('detail-tips');
+
+  tipsEl.innerHTML = buildEvolutionTips(sp)
+    .map((t) => `<li>${t}</li>`)
+    .join('');
+
+  if (!isUnlocked) {
+    metaEl.textContent = 'Aún no registrado en tu Pokédex';
+    loreEl.textContent = 'Registra este Pokémon en tu aventura para desbloquear su información oficial de la Pokédex.';
+    openModal(dexDetailModal);
+    return;
+  }
+
+  metaEl.textContent = 'Cargando categoría...';
+  loreEl.textContent = 'Cargando datos de la Pokédex...';
+  openModal(dexDetailModal);
+
+  const info = await fetchPokeLore(sp.dexId);
+  metaEl.textContent = info.genus;
+  loreEl.textContent = info.lore;
 }
 
 function renderPokedex() {
@@ -254,14 +386,17 @@ function renderPokedex() {
   const crowned = game.data.completedFinals;
 
   document.getElementById('dex-subtitle').textContent =
-    `${registered.length} de ${ALL_SPECIES_LIST.length} Pokémon registrados · ${crowned.length} líneas completadas 👑`;
+    `${registered.length} de ${ALL_SPECIES_LIST.length} registrados · ${crowned.length} 👑 · Toca uno para ver su ficha`;
 
   grid.innerHTML = ALL_SPECIES_LIST.map((sp) => {
     const isUnlocked = registered.includes(sp.id);
     const isCrowned = crowned.includes(sp.id);
     const imgUrl = getFallbackSpriteUrl(sp.dexId);
     return `
-      <div class="dex-card ${isUnlocked ? 'unlocked' : 'locked'} ${isCrowned ? 'crowned' : ''}">
+      <div
+        class="dex-card clickable ${isUnlocked ? 'unlocked' : 'locked'} ${isCrowned ? 'crowned' : ''}"
+        data-species-id="${sp.id}"
+      >
         ${isCrowned ? '<span class="dex-crown" title="Línea completada">👑</span>' : ''}
         <img src="${imgUrl}" alt="${isUnlocked ? sp.name : '???'}" loading="lazy" />
         <div class="dex-name">${isUnlocked ? sp.name : '???'}</div>
@@ -582,6 +717,10 @@ shopModal?.addEventListener('click', (e) => {
   if (e.target === shopModal) closeModal(shopModal);
 });
 
+document.querySelectorAll('.shop-tab').forEach((btn) => {
+  btn.addEventListener('click', () => setShopTab(btn.dataset.shopTab));
+});
+
 document.getElementById('shop-items-grid')?.addEventListener('click', (e) => {
   const card = e.target.closest('[data-item-id]');
   if (!card) return;
@@ -622,6 +761,28 @@ document.getElementById('shop-habitats-grid')?.addEventListener('click', (e) => 
   }
 });
 
+// --- POKÉDEX Y FICHA ---
+document.getElementById('btn-pokedex')?.addEventListener('click', () => {
+  renderPokedex();
+  openModal(dexModal);
+});
+
+document.getElementById('pokedex-grid')?.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-species-id]');
+  if (!card) return;
+  openPokemonDetail(card.dataset.speciesId);
+});
+
+document.getElementById('btn-close-dex')?.addEventListener('click', () => closeModal(dexModal));
+dexModal?.addEventListener('click', (e) => {
+  if (e.target === dexModal) closeModal(dexModal);
+});
+
+document.getElementById('btn-close-detail')?.addEventListener('click', () => closeModal(dexDetailModal));
+dexDetailModal?.addEventListener('click', (e) => {
+  if (e.target === dexDetailModal) closeModal(dexDetailModal);
+});
+
 document.getElementById('btn-sound')?.addEventListener('click', () => {
   const muted = sound.toggleMute();
   updateSoundButton();
@@ -631,16 +792,6 @@ document.getElementById('btn-sound')?.addEventListener('click', () => {
 document.getElementById('btn-hatch')?.addEventListener('click', playHatchSequence);
 document.getElementById('btn-evolve')?.addEventListener('click', playEvolutionSequence);
 document.getElementById('btn-farewell')?.addEventListener('click', playFarewellSequence);
-
-document.getElementById('btn-pokedex')?.addEventListener('click', () => {
-  renderPokedex();
-  openModal(dexModal);
-});
-
-document.getElementById('btn-close-dex')?.addEventListener('click', () => closeModal(dexModal));
-dexModal?.addEventListener('click', (e) => {
-  if (e.target === dexModal) closeModal(dexModal);
-});
 
 document.getElementById('btn-stones')?.addEventListener('click', () => {
   renderStones();
@@ -745,6 +896,7 @@ async function initAuth() {
 
 closeModal(shopModal);
 closeModal(dexModal);
+closeModal(dexDetailModal);
 closeModal(stonesModal);
 closeModal(accountModal);
 loadCurrentSprite();
