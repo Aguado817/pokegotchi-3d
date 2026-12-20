@@ -1,0 +1,571 @@
+import './style.css';
+import { GameState, MAX_EXPLORES_PER_DAY } from './GameState.js';
+import {
+  SPECIES,
+  ALL_SPECIES_LIST,
+  STONES,
+  ALL_STONES_LIST,
+  getSpriteUrl,
+  getFallbackSpriteUrl,
+} from './species.js';
+import { sound } from './sound.js';
+import {
+  isCloudConfigured,
+  getSession,
+  onAuthStateChange,
+  signInWithEmail,
+  signOut,
+} from './cloudSave.js';
+
+const game = new GameState();
+const TIME_MODES = ['day', 'sunset', 'night'];
+let timeModeIndex = 0;
+let isAnimatingEvent = false;
+let currentSession = null;
+
+const eggEl = document.getElementById('egg-sprite');
+const spriteEl = document.getElementById('pokemon-sprite');
+const petWrapper = document.getElementById('pet-wrapper');
+const fxLayer = document.getElementById('fx-layer');
+const toastEl = document.getElementById('status-toast');
+const flashEl = document.getElementById('evo-flash');
+const dexModal = document.getElementById('pokedex-modal');
+const stonesModal = document.getElementById('stones-modal');
+const accountModal = document.getElementById('account-modal');
+
+function openModal(modal) {
+  if (!modal) return;
+  modal.classList.remove('hidden-block');
+  modal.style.display = 'flex';
+}
+
+function closeModal(modal) {
+  if (!modal) return;
+  modal.classList.add('hidden-block');
+  modal.style.display = 'none';
+}
+
+function updateSoundButton() {
+  const btn = document.getElementById('btn-sound');
+  if (!btn) return;
+  btn.textContent = sound.muted ? '🔇 Silencio' : '🔊 Sonido';
+}
+
+function updateAccountUI(statusText = null) {
+  const btnAccount = document.getElementById('btn-account');
+  const statusEl = document.getElementById('account-status');
+  const loggedOutBox = document.getElementById('account-logged-out');
+  const loggedInBox = document.getElementById('account-logged-in');
+  const emailLabel = document.getElementById('account-email-label');
+
+  if (!btnAccount || !statusEl || !loggedOutBox || !loggedInBox || !emailLabel) return;
+
+  if (!isCloudConfigured()) {
+    btnAccount.textContent = '☁️ Local';
+    statusEl.textContent = 'Configura .env para activar la nube';
+    loggedOutBox.classList.remove('hidden-block');
+    loggedInBox.classList.add('hidden-block');
+    return;
+  }
+
+  if (currentSession?.user) {
+    btnAccount.textContent = '☁️ Nube ✓';
+    statusEl.textContent = statusText || 'Sincronizado con tu cuenta';
+    emailLabel.textContent = currentSession.user.email || currentSession.user.id;
+    loggedOutBox.classList.add('hidden-block');
+    loggedInBox.classList.remove('hidden-block');
+  } else {
+    btnAccount.textContent = '☁️ Cuenta';
+    statusEl.textContent = statusText || 'Modo local (sin sesión)';
+    loggedOutBox.classList.remove('hidden-block');
+    loggedInBox.classList.add('hidden-block');
+  }
+}
+
+function showToast(msg, autoHide = true) {
+  if (!msg || !toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.remove('hidden');
+  if (autoHide) {
+    clearTimeout(toastEl._timer);
+    toastEl._timer = setTimeout(() => toastEl.classList.add('hidden'), 3200);
+  }
+}
+
+function spawnFX(emojis, count = 5, fxClass = '') {
+  if (!petWrapper || !fxLayer) return;
+  const rect = petWrapper.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height * 0.4;
+  const list = Array.isArray(emojis) ? emojis : [emojis];
+
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement('div');
+    el.className = `fx-particle ${fxClass}`.trim();
+    el.textContent = list[i % list.length];
+    el.style.left = `${cx + (Math.random() - 0.5) * 150}px`;
+    el.style.top = `${cy + (Math.random() - 0.5) * 60}px`;
+    el.style.animationDelay = `${i * 0.07}s`;
+    fxLayer.appendChild(el);
+    setTimeout(() => el.remove(), 1450);
+  }
+}
+
+function triggerPetAnimation(animClass = 'jump') {
+  if (game.data.isEgg && eggEl) {
+    eggEl.classList.remove('wobble');
+    void eggEl.offsetWidth;
+    eggEl.classList.add('wobble');
+  } else if (spriteEl) {
+    spriteEl.classList.remove('jump', 'anim-pet', 'anim-eat', 'anim-clean');
+    void spriteEl.offsetWidth;
+    spriteEl.classList.add(animClass);
+  }
+}
+
+function loadCurrentSprite() {
+  if (!spriteEl) return;
+  const sp = game.getCurrentSpecies();
+  spriteEl.classList.remove('fly-away', 'idle-breathe');
+
+  spriteEl.onload = () => {
+    const isMobile = window.innerWidth <= 600;
+    const factor = isMobile ? 1.35 : 1.7;
+    const maxH = isMobile ? 190 : 240;
+    const targetHeight = Math.min(spriteEl.naturalHeight * factor, maxH);
+    spriteEl.style.height = `${Math.round(targetHeight)}px`;
+  };
+
+  spriteEl.src = getSpriteUrl(sp.dexId);
+  spriteEl.onerror = () => {
+    spriteEl.onerror = null;
+    spriteEl.src = getFallbackSpriteUrl(sp.dexId);
+  };
+}
+
+function renderPokedex() {
+  const grid = document.getElementById('pokedex-grid');
+  if (!grid) return;
+  const registered = game.data.pokedex;
+  const crowned = game.data.completedFinals;
+
+  document.getElementById('dex-subtitle').textContent =
+    `${registered.length} de ${ALL_SPECIES_LIST.length} Pokémon registrados · ${crowned.length} líneas completadas 👑`;
+
+  grid.innerHTML = ALL_SPECIES_LIST.map((sp) => {
+    const isUnlocked = registered.includes(sp.id);
+    const isCrowned = crowned.includes(sp.id);
+    const imgUrl = getFallbackSpriteUrl(sp.dexId);
+    return `
+      <div class="dex-card ${isUnlocked ? 'unlocked' : 'locked'} ${isCrowned ? 'crowned' : ''}">
+        ${isCrowned ? '<span class="dex-crown" title="Línea completada">👑</span>' : ''}
+        <img src="${imgUrl}" alt="${isUnlocked ? sp.name : '???'}" loading="lazy" />
+        <div class="dex-name">${isUnlocked ? sp.name : '???'}</div>
+        <div class="dex-num">#${String(sp.dexId).padStart(3, '0')}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderStones() {
+  const grid = document.getElementById('stones-grid');
+  if (!grid) return;
+  const sp = game.getCurrentSpecies();
+
+  grid.innerHTML = ALL_STONES_LIST.map((st) => {
+    const count = game.getStoneCount(st.id);
+    const isNeeded = !game.data.isEgg && sp.reqStone === st.id;
+    return `
+      <div class="dex-card ${count > 0 ? 'unlocked' : 'locked'} ${isNeeded ? 'crowned' : ''}">
+        ${isNeeded ? '<span class="dex-crown" title="Necesaria para tu Pokémon actual">⭐</span>' : ''}
+        <div class="stone-emoji">${st.emoji}</div>
+        <div class="dex-name">${st.name}</div>
+        <div class="dex-num">Cantidad: x${count}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function updateLighting() {
+  const mode = !game.data.isEgg && game.data.isSleeping ? 'night' : TIME_MODES[timeModeIndex];
+  document.body.classList.remove('mode-day', 'mode-sunset', 'mode-night');
+  document.body.classList.add(`mode-${mode}`);
+
+  const labels = { day: '☀️ Día', sunset: '🌇 Atardecer', night: '🌙 Noche' };
+  const btnTime = document.getElementById('btn-time');
+  if (btnTime) btnTime.textContent = labels[TIME_MODES[timeModeIndex]];
+}
+
+function updateUI() {
+  const d = game.data;
+  const sp = game.getCurrentSpecies();
+
+  document.getElementById('dex-count').textContent = `${d.pokedex.length}/${ALL_SPECIES_LIST.length}`;
+  document.getElementById('stone-count').textContent = `${game.getTotalStones()}`;
+  document.getElementById('lbl-explore').textContent =
+    `Explorar (${game.getRemainingExplores()}/${MAX_EXPLORES_PER_DAY})`;
+
+  const eggStats = document.getElementById('egg-stats');
+  const pokeStats = document.getElementById('pokemon-stats');
+  const btnHatch = document.getElementById('btn-hatch');
+  const btnEvolve = document.getElementById('btn-evolve');
+  const btnFarewell = document.getElementById('btn-farewell');
+  const lblPet = document.getElementById('lbl-pet');
+
+  if (d.isEgg) {
+    eggEl.classList.remove('hidden', 'hidden-block');
+    spriteEl.classList.add('hidden', 'hidden-block');
+    eggEl.classList.toggle('ready', game.canHatch());
+
+    eggStats.classList.remove('hidden-block');
+    pokeStats.classList.add('hidden-block');
+
+    const pct = Math.round(d.eggProgress);
+    document.getElementById('species-name').textContent = '🥚 Huevo Misterioso';
+    document.getElementById('species-age').textContent = `${pct}%`;
+    document.getElementById('val-egg').textContent = `${pct}%`;
+    document.getElementById('bar-egg').style.width = `${pct}%`;
+    document.getElementById('evo-hint').textContent = game.canHatch()
+      ? '✨ ¡El huevo está listo para eclosionar!'
+      : 'Dale calor o deja pasar el tiempo';
+
+    lblPet.textContent = 'Dar Calor';
+    btnHatch.style.display = game.canHatch() ? 'flex' : 'none';
+    btnEvolve.style.display = 'none';
+    btnFarewell.style.display = 'none';
+    document.getElementById('sleep-badge').classList.add('hidden');
+  } else {
+    eggEl.classList.add('hidden', 'hidden-block');
+    spriteEl.classList.remove('hidden', 'hidden-block');
+    spriteEl.classList.toggle('sleeping', d.isSleeping);
+
+    eggStats.classList.add('hidden-block');
+    pokeStats.classList.remove('hidden-block');
+
+    document.getElementById('species-name').textContent = `${sp.emoji} ${sp.name}`;
+    document.getElementById('species-age').textContent = `${d.ageHours.toFixed(1)}h`;
+
+    const hintEl = document.getElementById('evo-hint');
+    const hasNext = Boolean(sp.nextId || sp.nextIds);
+
+    if (!hasNext) {
+      if (game.canFarewell()) {
+        hintEl.textContent = '🕊️ ¡Vínculo máximo! Listo para emprender su viaje';
+        btnFarewell.style.display = 'flex';
+      } else {
+        hintEl.textContent = '👑 Evolución final · Llega a 100% Amistad para despedirlo';
+        btnFarewell.style.display = 'none';
+      }
+      btnEvolve.style.display = 'none';
+    } else if (game.canEvolve()) {
+      const nextName = sp.nextIds ? 'una Eeveelución' : SPECIES[sp.nextId].name;
+      const stoneTxt = sp.reqStone ? ` (usa ${STONES[sp.reqStone].emoji})` : '';
+      hintEl.textContent = `✨ ¡Listo para evolucionar a ${nextName}!${stoneTxt}`;
+      btnEvolve.style.display = 'flex';
+      btnFarewell.style.display = 'none';
+    } else {
+      const missing = game.getMissingEvolutionRequirements();
+      const nextName = sp.nextIds ? 'Eeveelución' : SPECIES[sp.nextId].name;
+      hintEl.textContent = `Para ${nextName} falta: ${missing.join(' · ')}`;
+      btnEvolve.style.display = 'none';
+      btnFarewell.style.display = 'none';
+    }
+
+    [
+      ['hunger', d.hunger],
+      ['friendship', d.friendship],
+      ['energy', d.energy],
+      ['hygiene', d.hygiene],
+    ].forEach(([key, val]) => {
+      const rounded = Math.round(val);
+      document.getElementById(`bar-${key}`).style.width = `${rounded}%`;
+      document.getElementById(`val-${key}`).textContent = `${rounded}%`;
+    });
+
+    lblPet.textContent = 'Acariciar';
+    btnHatch.style.display = 'none';
+
+    const sleepBtn = document.getElementById('btn-sleep');
+    sleepBtn.classList.toggle('active', d.isSleeping);
+    sleepBtn.innerHTML = d.isSleeping ? '☀️<span>Despertar</span>' : '🌙<span>Dormir</span>';
+    document.getElementById('sleep-badge').classList.toggle('hidden', !d.isSleeping);
+  }
+
+  updateLighting();
+  updateSoundButton();
+  updateAccountUI();
+}
+
+// --- EVENTOS: ECLOSIÓN, EVOLUCIÓN Y DESPEDIDA ---
+async function playHatchSequence() {
+  if (isAnimatingEvent || !game.canHatch()) return;
+  isAnimatingEvent = true;
+
+  showToast('🥚 ¡Oh! ¡El huevo se está abriendo!', false);
+  sound.playHatch();
+  spawnFX('✨', 10);
+  await new Promise((r) => setTimeout(r, 900));
+
+  flashEl.classList.add('active');
+  await new Promise((r) => setTimeout(r, 450));
+
+  const hatched = game.hatch();
+  loadCurrentSprite();
+  updateUI();
+
+  flashEl.classList.remove('active');
+  await new Promise((r) => setTimeout(r, 250));
+
+  isAnimatingEvent = false;
+  triggerPetAnimation('jump');
+  spawnFX('🎉', 10);
+  showToast(`🐣 ¡Ha nacido ${hatched.name} y se registró en tu Pokédex!`);
+}
+
+async function playEvolutionSequence() {
+  if (isAnimatingEvent || !game.canEvolve()) return;
+  isAnimatingEvent = true;
+
+  const oldSp = game.getCurrentSpecies();
+  const stoneMsg = oldSp.reqStone ? ` con la ${STONES[oldSp.reqStone].name}` : '';
+  showToast(`✨ ¡${oldSp.name} está evolucionando${stoneMsg}!`, false);
+  sound.playEvolution();
+  spawnFX(oldSp.reqStone ? STONES[oldSp.reqStone].emoji : '✨', 12);
+  await new Promise((r) => setTimeout(r, 1000));
+
+  flashEl.classList.add('active');
+  await new Promise((r) => setTimeout(r, 450));
+
+  const evolved = game.evolve();
+  loadCurrentSprite();
+  updateUI();
+
+  flashEl.classList.remove('active');
+  await new Promise((r) => setTimeout(r, 250));
+
+  isAnimatingEvent = false;
+  triggerPetAnimation('jump');
+  spawnFX('🌟', 12);
+  showToast(`🎉 ¡${oldSp.name} evolucionó a ${evolved.name}!`);
+}
+
+async function playFarewellSequence() {
+  if (isAnimatingEvent || !game.canFarewell()) return;
+  isAnimatingEvent = true;
+
+  const sp = game.getCurrentSpecies();
+  showToast(`🕊️ ¡Hasta pronto, ${sp.name}! Quedas registrado en la Pokédex 👑`, false);
+  sound.playFarewell();
+  spawnFX('✨', 16);
+  spriteEl.classList.add('fly-away');
+
+  await new Promise((r) => setTimeout(r, 1850));
+
+  game.completeAndStartNewEgg();
+  loadCurrentSprite();
+  updateUI();
+
+  isAnimatingEvent = false;
+  spawnFX('🥚', 8);
+  showToast('🥚 ¡Ha aparecido un nuevo Huevo Misterioso en la pradera!');
+}
+
+// --- BOTONES ---
+function handlePet() {
+  if (isAnimatingEvent) return;
+  const wasEgg = game.data.isEgg;
+  const res = game.pet();
+  showToast(res.msg);
+  if (res.ok) {
+    sound.playPet(wasEgg);
+    triggerPetAnimation('anim-pet');
+    if (wasEgg) {
+      spawnFX(['🔥', '✨'], 6, 'fx-heart');
+    } else {
+      spawnFX(['💖', '💕', '✨'], 7, 'fx-heart');
+    }
+    updateUI();
+  }
+}
+
+petWrapper?.addEventListener('click', handlePet);
+document.getElementById('btn-pet')?.addEventListener('click', handlePet);
+
+document.getElementById('btn-berry')?.addEventListener('click', () => {
+  if (isAnimatingEvent) return;
+  const res = game.feed();
+  showToast(res.msg);
+  if (res.ok) {
+    sound.playEat();
+    triggerPetAnimation('anim-eat');
+    spawnFX(['🫐', '🍓', '✨'], 6, 'fx-eat');
+    updateUI();
+  }
+});
+
+document.getElementById('btn-clean')?.addEventListener('click', () => {
+  if (isAnimatingEvent) return;
+  const res = game.clean();
+  showToast(res.msg);
+  if (res.ok) {
+    sound.playClean();
+    triggerPetAnimation('anim-clean');
+    spawnFX(['🫧', '💧', '✨'], 9, 'fx-bubble');
+    updateUI();
+  }
+});
+
+document.getElementById('btn-explore')?.addEventListener('click', () => {
+  if (isAnimatingEvent) return;
+  const res = game.explore();
+  showToast(res.msg);
+  if (res.ok) {
+    sound.playExplore(Boolean(res.foundStone));
+    triggerPetAnimation('jump');
+    spawnFX(res.foundStone ? [res.foundStone.emoji, '✨'] : ['🌿', '🍃'], 7);
+    updateUI();
+  }
+});
+
+document.getElementById('btn-sleep')?.addEventListener('click', () => {
+  if (isAnimatingEvent) return;
+  const msg = game.toggleSleep();
+  sound.playSleep(game.data.isSleeping);
+  showToast(msg);
+  updateUI();
+});
+
+document.getElementById('btn-sound')?.addEventListener('click', () => {
+  const muted = sound.toggleMute();
+  updateSoundButton();
+  showToast(muted ? '🔇 Sonido silenciado' : '🔊 Sonido activado');
+});
+
+document.getElementById('btn-hatch')?.addEventListener('click', playHatchSequence);
+document.getElementById('btn-evolve')?.addEventListener('click', playEvolutionSequence);
+document.getElementById('btn-farewell')?.addEventListener('click', playFarewellSequence);
+
+document.getElementById('btn-pokedex')?.addEventListener('click', () => {
+  renderPokedex();
+  openModal(dexModal);
+});
+
+document.getElementById('btn-close-dex')?.addEventListener('click', () => closeModal(dexModal));
+dexModal?.addEventListener('click', (e) => {
+  if (e.target === dexModal) closeModal(dexModal);
+});
+
+document.getElementById('btn-stones')?.addEventListener('click', () => {
+  renderStones();
+  openModal(stonesModal);
+});
+
+document.getElementById('btn-close-stones')?.addEventListener('click', () => closeModal(stonesModal));
+stonesModal?.addEventListener('click', (e) => {
+  if (e.target === stonesModal) closeModal(stonesModal);
+});
+
+document.getElementById('btn-account')?.addEventListener('click', () => {
+  updateAccountUI();
+  openModal(accountModal);
+});
+
+document.getElementById('btn-close-account')?.addEventListener('click', () => closeModal(accountModal));
+accountModal?.addEventListener('click', (e) => {
+  if (e.target === accountModal) closeModal(accountModal);
+});
+
+document.getElementById('account-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = document.getElementById('account-email');
+  const email = input?.value.trim();
+  if (!email) return;
+
+  try {
+    await signInWithEmail(email);
+    updateAccountUI('Enlace enviado. Revisa tu correo.');
+    showToast('✉️ Enlace mágico enviado. Ábrelo para iniciar sesión.');
+  } catch (err) {
+    updateAccountUI(err.message || 'No se pudo enviar el enlace');
+    showToast(`⚠️ ${err.message || 'Error al iniciar sesión'}`);
+  }
+});
+
+document.getElementById('btn-sync-now')?.addEventListener('click', async () => {
+  if (!currentSession?.user) return;
+  try {
+    await game.syncWithCloud();
+    loadCurrentSprite();
+    updateUI();
+    updateAccountUI('Sincronizado ahora mismo ✓');
+    showToast('☁️ Partida sincronizada');
+  } catch {
+    updateAccountUI('Error al sincronizar');
+    showToast('⚠️ No se pudo sincronizar con la nube');
+  }
+});
+
+document.getElementById('btn-logout')?.addEventListener('click', async () => {
+  await signOut();
+  currentSession = null;
+  await game.setCloudUser(null);
+  updateAccountUI('Sesión cerrada (modo local)');
+  showToast('Sesión cerrada');
+});
+
+document.getElementById('btn-time')?.addEventListener('click', () => {
+  timeModeIndex = (timeModeIndex + 1) % TIME_MODES.length;
+  updateLighting();
+});
+
+// --- INICIO + SESIÓN EN LA NUBE ---
+game.onCloudSync = (state) => {
+  if (state === 'loaded') {
+    loadCurrentSprite();
+    updateUI();
+  }
+  updateAccountUI(state === 'loaded' ? 'Partida cargada desde la nube ✓' : 'Guardado en la nube ✓');
+};
+
+async function initAuth() {
+  if (!isCloudConfigured()) {
+    updateAccountUI();
+    return;
+  }
+  try {
+    currentSession = await getSession();
+    if (currentSession?.user) {
+      await game.setCloudUser(currentSession.user.id);
+      loadCurrentSprite();
+      updateUI();
+    }
+    updateAccountUI();
+
+    onAuthStateChange(async (session) => {
+      currentSession = session;
+      try {
+        await game.setCloudUser(session?.user?.id || null);
+      } catch {
+        // Mantener modo local si falla la red
+      }
+      loadCurrentSprite();
+      updateUI();
+    });
+  } catch {
+    updateAccountUI('Modo local (sin conexión con la nube)');
+  }
+}
+
+closeModal(dexModal);
+closeModal(stonesModal);
+closeModal(accountModal);
+loadCurrentSprite();
+updateUI();
+initAuth();
+
+setInterval(() => {
+  if (!isAnimatingEvent) {
+    game.applyElapsedTime();
+    updateUI();
+  }
+}, 5000);
