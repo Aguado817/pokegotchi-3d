@@ -298,9 +298,13 @@ function buildEvolutionTips(sp) {
       `✨ Evoluciona a ${targetName} al alcanzar <strong>Nv. ${sp.reqLevel}</strong>${stoneTxt}.`
     );
     tips.push('💚 Cuidados para evolucionar: Hambre 100%, Amistad 100%, Higiene 100% y Energía ≥75%.');
+  } else if (pre) {
+    tips.push(
+      '👑 Evolución final: alcanza <strong>100% Amistad</strong> para despedirlo (+300 💰 y corona 👑).'
+    );
   } else {
     tips.push(
-      `👑 Evolución final: llévalo al <strong>Nv. ${MIN_FAREWELL_LEVEL}</strong> y <strong>100% Amistad</strong> para despedirlo (+300 💰 y corona 👑).`
+      `👑 Pokémon sin evolución: llévalo al <strong>Nv. ${MIN_FAREWELL_LEVEL}</strong> y <strong>100% Amistad</strong> para despedirlo (+300 💰 y corona 👑).`
     );
   }
 
