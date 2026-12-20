@@ -245,10 +245,10 @@ export class GameState {
     if (!hasNext) return [];
 
     const missing = [];
-    if (this.data.hunger < 100) missing.push(`Hambre 100% (${Math.round(this.data.hunger)}%)`);
-    if (this.data.friendship < 100) missing.push(`Amistad 100% (${Math.round(this.data.friendship)}%)`);
-    if (this.data.hygiene < 100) missing.push(`Higiene 100% (${Math.round(this.data.hygiene)}%)`);
-    if (this.data.energy < 75) missing.push(`Energía ≥75% (${Math.round(this.data.energy)}%)`);
+    if (Math.round(this.data.hunger) < 100) missing.push(`Hambre 100% (${Math.round(this.data.hunger)}%)`);
+    if (Math.round(this.data.friendship) < 100) missing.push(`Amistad 100% (${Math.round(this.data.friendship)}%)`);
+    if (Math.round(this.data.hygiene) < 100) missing.push(`Higiene 100% (${Math.round(this.data.hygiene)}%)`);
+    if (Math.round(this.data.energy) < 75) missing.push(`Energía ≥75% (${Math.round(this.data.energy)}%)`);
     if (sp.reqAgeHours && this.data.ageHours < sp.reqAgeHours) {
       missing.push(`Edad ${sp.reqAgeHours}h (${this.data.ageHours.toFixed(1)}h)`);
     }
