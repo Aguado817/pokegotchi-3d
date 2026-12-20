@@ -768,3 +768,109 @@ body.habitat-space #bg-layer {
     radial-gradient(circle at 75% 55%, rgba(56, 189, 248, 0.35) 0%, transparent 40%),
     linear-gradient(180deg, #020617 0%, #0f172a 45%, #3b0764 78%, #1e1b4b 100%);
 }
+/* --- PESTAÑAS DE LA TIENDA --- */
+.shop-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shop-tab {
+  flex: 1 1 90px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.15s ease;
+}
+
+.shop-tab.active {
+  background: rgba(250, 204, 21, 0.28);
+  border-color: rgba(250, 204, 21, 0.85);
+  color: #fef08a;
+}
+
+.shop-grid-container {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+/* --- FICHA DETALLADA DE POKÉDEX --- */
+.dex-card.clickable {
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.2s ease;
+}
+
+.dex-card.clickable:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.dex-detail-panel {
+  width: min(460px, 95vw);
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.dex-detail-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.dex-detail-img {
+  width: 150px;
+  height: 150px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.35));
+}
+
+.dex-detail-img.locked-img {
+  filter: brightness(0) opacity(0.5);
+}
+
+.dex-detail-meta {
+  font-size: 12px;
+  opacity: 0.85;
+  text-align: center;
+}
+
+.dex-detail-box {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dex-detail-box h3 {
+  font-size: 13px;
+  color: #fde047;
+}
+
+.dex-detail-box p,
+.dex-detail-box li {
+  font-size: 13px;
+  line-height: 1.45;
+  opacity: 0.94;
+}
+
+.dex-detail-tips {
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
