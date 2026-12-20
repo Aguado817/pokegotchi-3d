@@ -1,5 +1,5 @@
 import './style.css';
-import { GameState, MAX_EXPLORES_PER_DAY } from './GameState.js';
+import { GameState, MAX_EXPLORES_PER_DAY, MAX_LEVEL, MIN_FAREWELL_LEVEL } from './GameState.js';
 import {
   SPECIES,
   ALL_SPECIES_LIST,
@@ -199,7 +199,9 @@ function updateLighting() {
 function updateUI() {
   const d = game.data;
   const sp = game.getCurrentSpecies();
+  const personality = game.getPersonality();
 
+  document.getElementById('coins-count').textContent = `${d.coins || 0}`;
   document.getElementById('dex-count').textContent = `${d.pokedex.length}/${ALL_SPECIES_LIST.length}`;
   document.getElementById('stone-count').textContent = `${game.getTotalStones()}`;
   document.getElementById('lbl-explore').textContent =
@@ -207,6 +209,7 @@ function updateUI() {
 
   const eggStats = document.getElementById('egg-stats');
   const pokeStats = document.getElementById('pokemon-stats');
+  const personalityEl = document.getElementById('personality-badge');
   const btnHatch = document.getElementById('btn-hatch');
   const btnEvolve = document.getElementById('btn-evolve');
   const btnFarewell = document.getElementById('btn-farewell');
@@ -219,6 +222,7 @@ function updateUI() {
 
     eggStats.classList.remove('hidden-block');
     pokeStats.classList.add('hidden-block');
+    personalityEl?.classList.add('hidden-block');
 
     const pct = Math.round(d.eggProgress);
     document.getElementById('species-name').textContent = '🥚 Huevo Misterioso';
@@ -242,8 +246,20 @@ function updateUI() {
     eggStats.classList.add('hidden-block');
     pokeStats.classList.remove('hidden-block');
 
+    if (personalityEl) {
+      personalityEl.classList.remove('hidden-block');
+      personalityEl.textContent = `${personality.emoji} ${personality.name} · ${personality.desc}`;
+    }
+
     document.getElementById('species-name').textContent = `${sp.emoji} ${sp.name}`;
-    document.getElementById('species-age').textContent = `${d.ageHours.toFixed(1)}h`;
+    document.getElementById('species-age').textContent = `Nv. ${d.level}`;
+
+    // Barra de EXP
+    const expNeeded = game.getExpForNextLevel(d.level);
+    const expPct = game.getExpProgressPercent();
+    document.getElementById('bar-exp').style.width = `${expPct}%`;
+    document.getElementById('val-exp').textContent =
+      d.level >= MAX_LEVEL ? 'MÁX' : `${d.exp}/${expNeeded}`;
 
     const hintEl = document.getElementById('evo-hint');
     const hasNext = Boolean(sp.nextId || sp.nextIds);
@@ -253,7 +269,10 @@ function updateUI() {
         hintEl.textContent = '🕊️ ¡Vínculo máximo! Listo para emprender su viaje';
         btnFarewell.style.display = 'flex';
       } else {
-        hintEl.textContent = '👑 Evolución final · Llega a 100% Amistad para despedirlo';
+        const missingFarewell = [];
+        if (d.level < MIN_FAREWELL_LEVEL) missingFarewell.push(`Nv. ${MIN_FAREWELL_LEVEL}`);
+        if (Math.round(d.friendship) < 100) missingFarewell.push('100% Amistad');
+        hintEl.textContent = `👑 Evolución final · Falta: ${missingFarewell.join(' · ')} para despedirlo`;
         btnFarewell.style.display = 'none';
       }
       btnEvolve.style.display = 'none';
@@ -346,7 +365,7 @@ async function playEvolutionSequence() {
   isAnimatingEvent = false;
   triggerPetAnimation('jump');
   spawnFX('🌟', 12);
-  showToast(`🎉 ¡${oldSp.name} evolucionó a ${evolved.name}!`);
+  showToast(`🎉 ¡${oldSp.name} evolucionó a ${evolved.name}! (+150 💰)`);
 }
 
 async function playFarewellSequence() {
@@ -354,7 +373,7 @@ async function playFarewellSequence() {
   isAnimatingEvent = true;
 
   const sp = game.getCurrentSpecies();
-  showToast(`🕊️ ¡Hasta pronto, ${sp.name}! Quedas registrado en la Pokédex 👑`, false);
+  showToast(`🕊️ ¡Hasta pronto, ${sp.name}! Quedas registrado en la Pokédex 👑 (+300 💰)`, false);
   sound.playFarewell();
   spawnFX('✨', 16);
   spriteEl.classList.add('fly-away');
@@ -382,7 +401,7 @@ function handlePet() {
     if (wasEgg) {
       spawnFX(['🔥', '✨'], 6, 'fx-heart');
     } else {
-      spawnFX(['💖', '💕', '✨'], 7, 'fx-heart');
+      spawnFX(res.leveledUp ? ['🎉', '⭐', '💖'] : ['💖', '💕', '✨'], 7, 'fx-heart');
     }
     updateUI();
   }
@@ -398,7 +417,7 @@ document.getElementById('btn-berry')?.addEventListener('click', () => {
   if (res.ok) {
     sound.playEat();
     triggerPetAnimation('anim-eat');
-    spawnFX(['🫐', '🍓', '✨'], 6, 'fx-eat');
+    spawnFX(res.leveledUp ? ['🎉', '⭐', '🫐'] : ['🫐', '🍓', '✨'], 6, 'fx-eat');
     updateUI();
   }
 });
@@ -410,7 +429,19 @@ document.getElementById('btn-clean')?.addEventListener('click', () => {
   if (res.ok) {
     sound.playClean();
     triggerPetAnimation('anim-clean');
-    spawnFX(['🫧', '💧', '✨'], 9, 'fx-bubble');
+    spawnFX(res.leveledUp ? ['🎉', '⭐', '🫧'] : ['🫧', '💧', '✨'], 9, 'fx-bubble');
+    updateUI();
+  }
+});
+
+document.getElementById('btn-train')?.addEventListener('click', () => {
+  if (isAnimatingEvent) return;
+  const res = game.train();
+  showToast(res.msg);
+  if (res.ok) {
+    sound.playExplore(res.leveledUp);
+    triggerPetAnimation('jump');
+    spawnFX(res.leveledUp ? ['🎉', '⭐', '🥊'] : ['🥊', '⚡', '💰'], 8);
     updateUI();
   }
 });
@@ -420,9 +451,9 @@ document.getElementById('btn-explore')?.addEventListener('click', () => {
   const res = game.explore();
   showToast(res.msg);
   if (res.ok) {
-    sound.playExplore(Boolean(res.foundStone));
+    sound.playExplore(Boolean(res.foundStone) || Boolean(res.leveledUp));
     triggerPetAnimation('jump');
-    spawnFX(res.foundStone ? [res.foundStone.emoji, '✨'] : ['🌿', '🍃'], 7);
+    spawnFX(res.foundStone ? [res.foundStone.emoji, '✨'] : ['🌿', '🍃', '💰'], 7);
     updateUI();
   }
 });
@@ -433,6 +464,10 @@ document.getElementById('btn-sleep')?.addEventListener('click', () => {
   sound.playSleep(game.data.isSleeping);
   showToast(msg);
   updateUI();
+});
+
+document.getElementById('btn-coins')?.addEventListener('click', () => {
+  showToast(`💰 Tienes ${game.data.coins || 0} Pokécuartos (¡Tienda próximamente!)`);
 });
 
 document.getElementById('btn-sound')?.addEventListener('click', () => {
