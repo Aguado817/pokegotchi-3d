@@ -8,6 +8,7 @@ import {
   HABITATS,
   PERSONALITIES,
   ALL_PERSONALITIES_LIST,
+  TROPHY_RULES,
 } from './species.js';
 import { loadCloudSave, upsertCloudSave } from './cloudSave.js';
 
@@ -36,9 +37,29 @@ function createEmptyStones() {
   };
 }
 
+function createEmptyFarewellsByType() {
+  return {
+    fire: 0,
+    water: 0,
+    electric: 0,
+  };
+}
+
 function pickRandomPersonalityId() {
   const chosen = ALL_PERSONALITIES_LIST[Math.floor(Math.random() * ALL_PERSONALITIES_LIST.length)];
   return chosen.id;
+}
+
+function migrateLegacySpeciesId(id) {
+  if (id === 'pichu') return 'pikachu';
+  if (['espeon', 'umbreon', 'leafeon', 'glaceon', 'sylveon'].includes(id)) return 'eevee';
+  return id;
+}
+
+function matchesIncenseType(species, incenseType) {
+  if (!species || !incenseType) return true;
+  if (incenseType === 'water') return species.type === 'water' || species.type === 'ice';
+  return species.type === incenseType;
 }
 
 export class GameState {
@@ -56,6 +77,11 @@ export class GameState {
     const pokedex = existing?.pokedex ?? [];
     const completedFinals = existing?.completedFinals ?? [];
     const stones = { ...createEmptyStones(), ...(existing?.stones ?? {}) };
+    const farewellsByType = { ...createEmptyFarewellsByType(), ...(existing?.farewellsByType ?? {}) };
+    const badges = Array.isArray(existing?.badges) ? [...new Set(existing.badges)] : [];
+    const gymProgress = existing?.gymProgress && typeof existing.gymProgress === 'object'
+      ? { ...existing.gymProgress }
+      : {};
     const coins = Number(existing?.coins) || 0;
     const unlockedHabitats =
       Array.isArray(existing?.unlockedHabitats) && existing.unlockedHabitats.length > 0
@@ -65,8 +91,19 @@ export class GameState {
     const today = getTodayKey();
     const exploresUsedToday = existing?.exploreDate === today ? (existing.exploresUsedToday ?? 0) : 0;
 
-    const unseenStarters = STARTER_IDS.filter((id) => !pokedex.includes(id));
-    const pool = unseenStarters.length > 0 ? unseenStarters : STARTER_IDS;
+    // Aplicar incienso si hay uno activo y consumirlo al generar el nuevo huevo
+    const incense = ['fire', 'water', 'electric'].includes(existing?.activeIncense)
+      ? existing.activeIncense
+      : null;
+
+    let basePool = STARTER_IDS;
+    if (incense) {
+      const filtered = STARTER_IDS.filter((id) => matchesIncenseType(SPECIES[id], incense));
+      if (filtered.length > 0) basePool = filtered;
+    }
+
+    const unseenStarters = basePool.filter((id) => !pokedex.includes(id));
+    const pool = unseenStarters.length > 0 ? unseenStarters : basePool;
     const chosenStarter = pool[Math.floor(Math.random() * pool.length)];
 
     return {
@@ -83,6 +120,10 @@ export class GameState {
       hygiene: 95,
       isSleeping: false,
       coins,
+      activeIncense: null,
+      farewellsByType,
+      badges,
+      gymProgress,
       unlockedHabitats,
       activeHabitat,
       pokedex,
@@ -98,10 +139,28 @@ export class GameState {
     const base = this.createNewEggData(parsed);
     const merged = { ...base, ...parsed };
     merged.stones = { ...createEmptyStones(), ...(parsed?.stones ?? {}) };
-    merged.pokedex = Array.isArray(parsed?.pokedex) ? [...new Set(parsed.pokedex)] : [];
-    merged.completedFinals = Array.isArray(parsed?.completedFinals)
-      ? [...new Set(parsed.completedFinals)]
+    merged.farewellsByType = {
+      ...createEmptyFarewellsByType(),
+      ...(parsed?.farewellsByType ?? {}),
+    };
+    merged.badges = Array.isArray(parsed?.badges)
+      ? [...new Set(parsed.badges.filter((n) => Number.isInteger(n) && n >= 1 && n <= 8))]
       : [];
+    merged.gymProgress = parsed?.gymProgress && typeof parsed.gymProgress === 'object'
+      ? { ...parsed.gymProgress }
+      : {};
+    merged.activeIncense = ['fire', 'water', 'electric'].includes(parsed?.activeIncense)
+      ? parsed.activeIncense
+      : null;
+
+    const rawDex = Array.isArray(parsed?.pokedex) ? parsed.pokedex.map(migrateLegacySpeciesId) : [];
+    merged.pokedex = [...new Set(rawDex.filter((id) => Boolean(SPECIES[id])))];
+
+    const rawFinals = Array.isArray(parsed?.completedFinals)
+      ? parsed.completedFinals.map(migrateLegacySpeciesId)
+      : [];
+    merged.completedFinals = [...new Set(rawFinals.filter((id) => Boolean(SPECIES[id])))];
+
     merged.coins = Math.max(0, Math.floor(Number(parsed?.coins) || 0));
     merged.unlockedHabitats = Array.isArray(parsed?.unlockedHabitats)
       ? [...new Set(['meadow', ...parsed.unlockedHabitats.filter((id) => Boolean(HABITATS[id]))])]
@@ -117,7 +176,8 @@ export class GameState {
       merged.exploresUsedToday = 0;
     }
 
-    if (!SPECIES[merged.speciesId]) {
+    merged.speciesId = migrateLegacySpeciesId(merged.speciesId);
+    if (!SPECIES[merged.speciesId] || SPECIES[merged.speciesId].isTrophy) {
       merged.speciesId = STARTER_IDS[0];
       merged.isEgg = true;
       merged.eggProgress = 0;
@@ -127,7 +187,6 @@ export class GameState {
       merged.personalityId = pickRandomPersonalityId();
     }
 
-    // Migración automática de partidas antiguas (horas -> nivel)
     if (typeof parsed?.level !== 'number' || Number.isNaN(parsed.level)) {
       if (merged.isEgg) {
         merged.level = 1;
@@ -350,6 +409,34 @@ export class GameState {
     }
   }
 
+  checkTrophyUnlocks() {
+    const unlocked = [];
+    const badgesCount = (this.data.badges || []).length;
+    const farewells = this.data.farewellsByType || createEmptyFarewellsByType();
+
+    Object.entries(TROPHY_RULES).forEach(([speciesId, rule]) => {
+      if (this.data.pokedex.includes(speciesId)) return;
+
+      let earned = false;
+      if (rule.kind === 'farewell') {
+        const count = farewells[rule.farewellType] || 0;
+        earned = count >= rule.reqFarewells && badgesCount >= (rule.reqBadges || 0);
+      } else if (rule.kind === 'gym') {
+        earned = (this.data.badges || []).includes(rule.reqGym);
+      }
+
+      if (earned) {
+        this.registerDex(speciesId);
+        if (!this.data.completedFinals.includes(speciesId)) {
+          this.data.completedFinals.push(speciesId);
+        }
+        unlocked.push(SPECIES[speciesId]);
+      }
+    });
+
+    return unlocked;
+  }
+
   canHatch() {
     return this.data.isEgg && this.data.eggProgress >= 100;
   }
@@ -429,15 +516,33 @@ export class GameState {
 
   completeAndStartNewEgg() {
     if (!this.canFarewell()) return null;
-    const finishedId = this.data.speciesId;
+    const finishedSp = this.getCurrentSpecies();
+    const finishedId = finishedSp.id;
+
     this.registerDex(finishedId);
     if (!this.data.completedFinals.includes(finishedId)) {
       this.data.completedFinals.push(finishedId);
     }
+
+    // Contabilizar despedida por tipo para las Aves Legendarias
+    if (!this.data.farewellsByType) this.data.farewellsByType = createEmptyFarewellsByType();
+    if (finishedSp.type === 'fire') {
+      this.data.farewellsByType.fire = (this.data.farewellsByType.fire || 0) + 1;
+    } else if (finishedSp.type === 'water' || finishedSp.type === 'ice') {
+      this.data.farewellsByType.water = (this.data.farewellsByType.water || 0) + 1;
+    } else if (finishedSp.type === 'electric') {
+      this.data.farewellsByType.electric = (this.data.farewellsByType.electric || 0) + 1;
+    }
+
+    const unlockedTrophies = this.checkTrophyUnlocks();
+
     this.addCoins(300);
     this.data = this.createNewEggData(this.data);
     this.save();
-    return this.getCurrentSpecies();
+    return {
+      nextSpecies: this.getCurrentSpecies(),
+      unlockedTrophies,
+    };
   }
 
   pet() {
@@ -614,6 +719,21 @@ export class GameState {
 
     if ((this.data.coins || 0) < item.price) {
       return { ok: false, msg: `💰 Necesitas ${item.price} Pokécuartos` };
+    }
+
+    // Inciensos elementales (aplican al próximo huevo)
+    if (item.incenseType) {
+      if (this.data.activeIncense === item.incenseType) {
+        return { ok: false, msg: `${item.emoji} Ya tienes activo el ${item.name} para tu próximo huevo` };
+      }
+      this.data.coins -= item.price;
+      this.data.activeIncense = item.incenseType;
+      this.save();
+      return {
+        ok: true,
+        item,
+        msg: `${item.emoji} ¡${item.name} activado! Tu próximo huevo será de ese tipo`,
+      };
     }
 
     if (this.data.isEgg) {
