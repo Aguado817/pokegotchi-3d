@@ -9,6 +9,7 @@ import {
   STONE_PRICE,
   SHOP_ITEMS,
   ALL_HABITATS_LIST,
+  TROPHY_RULES,
   getSpriteUrl,
   getFallbackSpriteUrl,
 } from './species.js';
@@ -189,17 +190,22 @@ function renderShop() {
   }
 
   itemsGrid.innerHTML = SHOP_ITEMS.map((item) => {
+    const isActiveIncense = Boolean(item.incenseType && game.data.activeIncense === item.incenseType);
     const canAfford = coins >= item.price;
+    const priceLabel = isActiveIncense ? 'Activo ✓' : `Comprar · ${item.price} 💰`;
+    const priceColor = isActiveIncense ? '#4ade80' : canAfford ? '#fde047' : '#cbd5e1';
+
     return `
       <div
-        class="dex-card clickable ${canAfford ? 'unlocked' : 'locked'}"
+        class="dex-card clickable ${isActiveIncense || canAfford ? 'unlocked' : 'locked'} ${isActiveIncense ? 'crowned' : ''}"
         data-item-id="${item.id}"
       >
+        ${isActiveIncense ? '<span class="dex-crown" title="Activo para el próximo huevo">✓</span>' : ''}
         <div class="stone-emoji">${item.emoji}</div>
         <div class="dex-name">${item.name}</div>
         <div class="dex-num" style="margin-bottom: 4px;">${item.desc}</div>
-        <div class="dex-num" style="font-weight: 700; color: ${canAfford ? '#fde047' : '#cbd5e1'};">
-          Comprar · ${item.price} 💰
+        <div class="dex-num" style="font-weight: 700; color: ${priceColor};">
+          ${priceLabel}
         </div>
       </div>
     `;
@@ -273,6 +279,33 @@ function findPreEvolution(speciesId) {
 }
 
 function buildEvolutionTips(sp) {
+  if (sp.isTrophy) {
+    const rule = TROPHY_RULES[sp.id];
+    const tips = ['🏆 <strong>Trofeo Legendario</strong>: solo colección en la Pokédex (no sale en huevos).'];
+    if (rule) {
+      tips.push(`🎯 Requisito: ${rule.hint}`);
+      if (rule.kind === 'farewell') {
+        const current = game.data.farewellsByType?.[rule.farewellType] || 0;
+        const typeLabel =
+          rule.farewellType === 'fire'
+            ? 'Fuego'
+            : rule.farewellType === 'water'
+              ? 'Agua/Hielo'
+              : 'Eléctrico';
+        let progress = `📊 Progreso: <strong>${current}/${rule.reqFarewells}</strong> de ${typeLabel} despedidos`;
+        if (rule.reqBadges > 0) {
+          const badges = (game.data.badges || []).length;
+          progress += ` · <strong>${badges}/${rule.reqBadges}</strong> Líderes derrotados`;
+        }
+        tips.push(progress);
+      } else if (rule.kind === 'gym') {
+        const beaten = (game.data.badges || []).includes(rule.reqGym);
+        tips.push(beaten ? '✅ ¡Medalla conseguida!' : `📊 Progreso: Gimnasio ${rule.reqGym} pendiente.`);
+      }
+    }
+    return tips;
+  }
+
   const tips = [];
   const pre = findPreEvolution(sp.id);
 
@@ -289,7 +322,7 @@ function buildEvolutionTips(sp) {
 
   if (sp.nextId || sp.nextIds) {
     const targetName = sp.nextIds
-      ? 'una de sus 8 Eeveeluciones'
+      ? 'Vaporeon, Jolteon o Flareon'
       : `<strong>${SPECIES[sp.nextId].name}</strong>`;
     const stoneTxt = sp.reqStone
       ? ` y tener una <strong>${STONES[sp.reqStone].emoji} ${STONES[sp.reqStone].name}</strong>`
@@ -349,10 +382,13 @@ async function openPokemonDetail(speciesId) {
 
   const isUnlocked = game.data.pokedex.includes(sp.id);
   const isCrowned = game.data.completedFinals.includes(sp.id);
+  const badgeIcon = sp.isTrophy ? ' 🏆' : isCrowned ? ' 👑' : '';
 
   document.getElementById('detail-name').textContent = isUnlocked
-    ? `${sp.emoji} ${sp.name}${isCrowned ? ' 👑' : ''}`
-    : '❓ Pokémon desconocido';
+    ? `${sp.emoji} ${sp.name}${badgeIcon}`
+    : sp.isTrophy
+      ? '🏆 Trofeo Legendario'
+      : '❓ Pokémon desconocido';
   document.getElementById('detail-num').textContent = `#${String(sp.dexId).padStart(3, '0')}`;
 
   const imgEl = document.getElementById('detail-img');
@@ -368,8 +404,10 @@ async function openPokemonDetail(speciesId) {
     .join('');
 
   if (!isUnlocked) {
-    metaEl.textContent = 'Aún no registrado en tu Pokédex';
-    loreEl.textContent = 'Registra este Pokémon en tu aventura para desbloquear su información oficial de la Pokédex.';
+    metaEl.textContent = sp.isTrophy ? 'Trofeo aún bloqueado' : 'Aún no registrado en tu Pokédex';
+    loreEl.textContent = sp.isTrophy
+      ? 'Cumple el requisito de abajo para desbloquear este Pokémon Legendario como trofeo.'
+      : 'Registra este Pokémon en tu aventura para desbloquear su información oficial de la Pokédex.';
     openModal(dexDetailModal);
     return;
   }
@@ -396,12 +434,18 @@ function renderPokedex() {
     const isUnlocked = registered.includes(sp.id);
     const isCrowned = crowned.includes(sp.id);
     const imgUrl = getFallbackSpriteUrl(sp.dexId);
+    const cornerBadge = sp.isTrophy
+      ? '<span class="dex-crown" title="Trofeo Legendario">🏆</span>'
+      : isCrowned
+        ? '<span class="dex-crown" title="Línea completada">👑</span>'
+        : '';
+
     return `
       <div
-        class="dex-card clickable ${isUnlocked ? 'unlocked' : 'locked'} ${isCrowned ? 'crowned' : ''}"
+        class="dex-card clickable ${isUnlocked ? 'unlocked' : 'locked'} ${isCrowned || (sp.isTrophy && isUnlocked) ? 'crowned' : ''}"
         data-species-id="${sp.id}"
       >
-        ${isCrowned ? '<span class="dex-crown" title="Línea completada">👑</span>' : ''}
+        ${cornerBadge}
         <img src="${imgUrl}" alt="${isUnlocked ? sp.name : '???'}" loading="lazy" />
         <div class="dex-name">${isUnlocked ? sp.name : '???'}</div>
         <div class="dex-num">#${String(sp.dexId).padStart(3, '0')}</div>
@@ -624,13 +668,19 @@ async function playFarewellSequence() {
 
   await new Promise((r) => setTimeout(r, 1850));
 
-  game.completeAndStartNewEgg();
+  const res = game.completeAndStartNewEgg();
   loadCurrentSprite();
   updateUI();
 
   isAnimatingEvent = false;
   spawnFX('🥚', 8);
-  showToast('🥚 ¡Ha aparecido un nuevo Huevo Misterioso en la pradera!');
+
+  if (res?.unlockedTrophies?.length > 0) {
+    const names = res.unlockedTrophies.map((t) => `${t.emoji} ${t.name}`).join(', ');
+    showToast(`🏆 ¡Trofeo Legendario desbloqueado en la Pokédex: ${names}!`);
+  } else {
+    showToast('🥚 ¡Ha aparecido un nuevo Huevo Misterioso en la pradera!');
+  }
 }
 
 // --- BOTONES ---
