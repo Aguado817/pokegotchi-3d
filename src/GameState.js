@@ -62,12 +62,27 @@ function matchesIncenseType(species, incenseType) {
   return species.type === incenseType;
 }
 
+function getBaseStarterId(speciesId) {
+  if (STARTER_IDS.includes(speciesId)) return speciesId;
+  let current = speciesId;
+  for (let step = 0; step < 3; step++) {
+    const parent = Object.values(SPECIES).find(
+      (sp) => sp.nextId === current || (Array.isArray(sp.nextIds) && sp.nextIds.includes(current))
+    );
+    if (!parent) break;
+    current = parent.id;
+    if (STARTER_IDS.includes(current)) return current;
+  }
+  return STARTER_IDS.includes(current) ? current : null;
+}
+
 export class GameState {
   constructor() {
     this.cloudUserId = null;
     this.cloudSyncTimer = null;
     this.onCloudSync = null;
     this.careCooldowns = { pet: 0, feed: 0, clean: 0 };
+    this.lastDeathEvent = null;
 
     this.data = this.load();
     this.applyElapsedTime();
@@ -83,6 +98,9 @@ export class GameState {
       existing?.gymProgress && typeof existing.gymProgress === 'object'
         ? { ...existing.gymProgress }
         : {};
+    let deadStarters = Array.isArray(existing?.deadStarters)
+      ? [...new Set(existing.deadStarters.filter((id) => STARTER_IDS.includes(id)))]
+      : [];
     const coins = Number(existing?.coins) || 0;
     const unlockedHabitats =
       Array.isArray(existing?.unlockedHabitats) && existing.unlockedHabitats.length > 0
@@ -92,14 +110,24 @@ export class GameState {
     const today = getTodayKey();
     const exploresUsedToday = existing?.exploreDate === today ? (existing.exploresUsedToday ?? 0) : 0;
 
+    // Excluir Pokémon muertos hasta tener registrados todos los demás starters
+    const aliveStarters = STARTER_IDS.filter((id) => !deadStarters.includes(id));
+    const hasAllOtherStarters =
+      aliveStarters.length === 0 || aliveStarters.every((id) => pokedex.includes(id));
+
+    if (hasAllOtherStarters) {
+      deadStarters = [];
+    }
+
+    let basePool = deadStarters.length > 0 ? aliveStarters : STARTER_IDS;
+
     // Aplicar incienso si hay uno activo y consumirlo al generar el nuevo huevo
     const incense = ['fire', 'water', 'electric'].includes(existing?.activeIncense)
       ? existing.activeIncense
       : null;
 
-    let basePool = STARTER_IDS;
     if (incense) {
-      const filtered = STARTER_IDS.filter((id) => matchesIncenseType(SPECIES[id], incense));
+      const filtered = basePool.filter((id) => matchesIncenseType(SPECIES[id], incense));
       if (filtered.length > 0) basePool = filtered;
     }
 
@@ -125,6 +153,7 @@ export class GameState {
       farewellsByType,
       badges,
       gymProgress,
+      deadStarters,
       unlockedHabitats,
       activeHabitat,
       pokedex,
@@ -151,6 +180,9 @@ export class GameState {
       parsed?.gymProgress && typeof parsed.gymProgress === 'object'
         ? { ...parsed.gymProgress }
         : {};
+    merged.deadStarters = Array.isArray(parsed?.deadStarters)
+      ? [...new Set(parsed.deadStarters.filter((id) => STARTER_IDS.includes(id)))]
+      : [];
     merged.activeIncense = ['fire', 'water', 'electric'].includes(parsed?.activeIncense)
       ? parsed.activeIncense
       : null;
@@ -374,6 +406,37 @@ export class GameState {
     return Object.values(this.data.stones ?? {}).reduce((acc, n) => acc + (n || 0), 0);
   }
 
+  isInCriticalDanger() {
+    if (this.data.isEgg) return false;
+    return this.data.hunger <= 15 && this.data.hygiene <= 15 && (this.data.hunger > 0 || this.data.hygiene > 0);
+  }
+
+  consumeDeathEvent() {
+    const ev = this.lastDeathEvent;
+    this.lastDeathEvent = null;
+    return ev;
+  }
+
+  handlePokemonDeath(saveOptions = { syncCloud: true }) {
+    const deadSpecies = this.getCurrentSpecies();
+    const baseStarter = getBaseStarterId(deadSpecies.id);
+
+    if (!Array.isArray(this.data.deadStarters)) {
+      this.data.deadStarters = [];
+    }
+    if (baseStarter && !this.data.deadStarters.includes(baseStarter)) {
+      this.data.deadStarters.push(baseStarter);
+    }
+
+    this.lastDeathEvent = {
+      speciesName: deadSpecies.name,
+      starterId: baseStarter,
+    };
+
+    this.data = this.createNewEggData(this.data);
+    this.save(saveOptions);
+  }
+
   applyElapsedTime(saveOptions = { syncCloud: true }) {
     const now = Date.now();
     const elapsedMs = Math.max(0, now - (this.data.lastUpdated || now));
@@ -395,6 +458,11 @@ export class GameState {
         this.data.hunger = this.clamp(this.data.hunger - hours * 5);
         this.data.hygiene = this.clamp(this.data.hygiene - hours * 3.5);
         this.data.energy = this.clamp(this.data.energy - hours * 3);
+      }
+
+      if (this.data.hunger <= 0 && this.data.hygiene <= 0) {
+        this.handlePokemonDeath(saveOptions);
+        return;
       }
     }
 
