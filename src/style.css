@@ -1115,3 +1115,23 @@ body.habitat-space #bg-layer {
   object-fit: contain;
   image-rendering: pixelated;
 }
+
+/* Subir el Pokémon y el huevo para que no los tape el cuadro de acciones */
+#stage {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 0;
+}
+
+#pet-wrapper {
+  top: auto;
+  bottom: 0;
+  margin-bottom: clamp(210px, 29vh, 265px);
+}
+
+@media (min-width: 769px) {
+  #pet-wrapper {
+    margin-bottom: clamp(130px, 18vh, 200px);
+  }
+}
