@@ -1362,3 +1362,23 @@ function checkVitalStatus() {
 
 checkVitalStatus();
 setInterval(checkVitalStatus, 15000);
+
+// --- SINCRONIZAR CONTADOR DE EXPLORAR (3 EN HUEVO / 5 NACIDO) ---
+function syncExploreLabel() {
+  const lbl = document.getElementById('lbl-explore');
+  if (!lbl) return;
+  const max = game.getMaxExplores();
+  const rem = game.getRemainingExplores();
+  const next = `Explorar (${rem}/${max})`;
+  if (lbl.textContent !== next) lbl.textContent = next;
+}
+
+const exploreLblEl = document.getElementById('lbl-explore');
+if (exploreLblEl) {
+  new MutationObserver(syncExploreLabel).observe(exploreLblEl, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+}
+syncExploreLabel();
