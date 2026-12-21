@@ -22,9 +22,38 @@ export const EGG_EXPLORE_PROGRESS = 10;
 export const EGG_PET_COOLDOWN_MS = 6 * 60 * 1000;
 export const EGG_EXPLORE_COOLDOWN_MS = 15 * 60 * 1000;
 export const POKE_EXPLORE_COOLDOWN_MS = 10 * 60 * 1000;
+export const INITIAL_CARE_STOCK = 5;
+export const CARE_PACK_QTY = 5;
+export const CARE_PACK_PRICE = 40;
 export const MAX_LEVEL = 50;
 export const MIN_FAREWELL_LEVEL = 30;
 const CARE_REWARD_COOLDOWN_MS = 15000;
+
+const BASIC_CARE_SHOP_ITEMS = [
+  {
+    id: 'berry_pack',
+    name: 'Pack de Bayas (x5)',
+    emoji: '🫐',
+    price: CARE_PACK_PRICE,
+    desc: `+${CARE_PACK_QTY} Bayas básicas · Tienes x${INITIAL_CARE_STOCK}`,
+    packQty: CARE_PACK_QTY,
+  },
+  {
+    id: 'soap_pack',
+    name: 'Kit de Limpieza (x5)',
+    emoji: '🫧',
+    price: CARE_PACK_PRICE,
+    desc: `+${CARE_PACK_QTY} Jabones · Tienes x${INITIAL_CARE_STOCK}`,
+    packQty: CARE_PACK_QTY,
+  },
+];
+
+for (let i = BASIC_CARE_SHOP_ITEMS.length - 1; i >= 0; i--) {
+  const careItem = BASIC_CARE_SHOP_ITEMS[i];
+  if (!SHOP_ITEMS.some((it) => it.id === careItem.id)) {
+    SHOP_ITEMS.unshift(careItem);
+  }
+}
 
 function getTodayKey() {
   const now = new Date();
@@ -41,6 +70,13 @@ function formatRemainingTime(ms) {
   if (min <= 0) return `${sec}s`;
   if (sec === 0) return `${min}m`;
   return `${min}m ${sec}s`;
+}
+
+function normalizeStock(val, fallback = INITIAL_CARE_STOCK) {
+  if (typeof val === 'number' && !Number.isNaN(val)) {
+    return Math.max(0, Math.floor(val));
+  }
+  return fallback;
 }
 
 function createEmptyStones() {
@@ -98,11 +134,13 @@ export class GameState {
     this.cloudUserId = null;
     this.cloudSyncTimer = null;
     this.onCloudSync = null;
+    this.onStateChange = null;
     this.careCooldowns = { pet: 0, feed: 0, clean: 0 };
     this.lastDeathEvent = null;
 
     this.data = this.load();
     this.applyElapsedTime();
+    this.syncCareShopDescriptions();
   }
 
   createNewEggData(existing = null) {
@@ -119,6 +157,8 @@ export class GameState {
       ? [...new Set(existing.deadStarters.filter((id) => STARTER_IDS.includes(id)))]
       : [];
     const coins = Number(existing?.coins) || 0;
+    const berries = normalizeStock(existing?.berries, INITIAL_CARE_STOCK);
+    const soaps = normalizeStock(existing?.soaps, INITIAL_CARE_STOCK);
     const unlockedHabitats =
       Array.isArray(existing?.unlockedHabitats) && existing.unlockedHabitats.length > 0
         ? [...new Set(['meadow', ...existing.unlockedHabitats])]
@@ -183,6 +223,8 @@ export class GameState {
       hygiene: 95,
       isSleeping: false,
       coins,
+      berries,
+      soaps,
       activeIncense: null,
       farewellsByType,
       badges,
@@ -234,6 +276,8 @@ export class GameState {
     merged.completedFinals = [...new Set(rawFinals.filter((id) => Boolean(SPECIES[id])))];
 
     merged.coins = Math.max(0, Math.floor(Number(parsed?.coins) || 0));
+    merged.berries = normalizeStock(parsed?.berries, INITIAL_CARE_STOCK);
+    merged.soaps = normalizeStock(parsed?.soaps, INITIAL_CARE_STOCK);
     merged.unlockedHabitats = Array.isArray(parsed?.unlockedHabitats)
       ? [...new Set(['meadow', ...parsed.unlockedHabitats.filter((id) => Boolean(HABITATS[id]))])]
       : ['meadow'];
@@ -325,12 +369,28 @@ export class GameState {
     }
   }
 
+  syncCareShopDescriptions() {
+    const berryItem = SHOP_ITEMS.find((it) => it.id === 'berry_pack');
+    if (berryItem) {
+      berryItem.desc = `+${CARE_PACK_QTY} Bayas básicas · Tienes x${this.getBerryCount()}`;
+    }
+    const soapItem = SHOP_ITEMS.find((it) => it.id === 'soap_pack');
+    if (soapItem) {
+      soapItem.desc = `+${CARE_PACK_QTY} Jabones · Tienes x${this.getSoapCount()}`;
+    }
+  }
+
   save(options = { syncCloud: true }) {
     this.data.lastUpdated = Date.now();
+    this.syncCareShopDescriptions();
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
     } catch {
       // Ignorar errores de cuota del navegador
+    }
+
+    if (typeof this.onStateChange === 'function') {
+      this.onStateChange();
     }
 
     if (options.syncCloud && this.cloudUserId) {
@@ -388,6 +448,18 @@ export class GameState {
 
   clamp(v, min = 0, max = 100) {
     return Math.max(min, Math.min(max, v));
+  }
+
+  getBerryCount() {
+    return normalizeStock(this.data?.berries, 0);
+  }
+
+  getSoapCount() {
+    return normalizeStock(this.data?.soaps, 0);
+  }
+
+  getShopItemsCount() {
+    return SHOP_ITEMS.length;
   }
 
   getPersonality() {
@@ -760,6 +832,14 @@ export class GameState {
     this.applyElapsedTime();
     if (this.data.isEgg) return { ok: false, msg: '🥚 El huevo aún no puede comer bayas' };
     if (this.data.isSleeping) return { ok: false, msg: '💤 Despiértalo primero para darle una baya' };
+    if (Math.round(this.data.hunger) >= 100) {
+      return { ok: false, msg: '🫐 Ya está lleno (Hambre al 100%)' };
+    }
+    if (this.getBerryCount() < 1) {
+      return { ok: false, msg: `🫐 No te quedan Bayas · Compra un Pack en la 🛍️ Tienda (${CARE_PACK_PRICE} 💰)` };
+    }
+
+    this.data.berries = Math.max(0, this.getBerryCount() - 1);
 
     const isGloton = this.getPersonality().id === 'gloton';
     this.data.hunger = this.clamp(this.data.hunger + (isGloton ? 34 : 22));
@@ -769,21 +849,32 @@ export class GameState {
     let leveledUp = false;
     if (this.canReceiveCareReward('feed')) {
       const expRes = this.addExp(20);
-      const coins = this.addCoins(5);
       leveledUp = expRes.leveledUp;
       extra = expRes.leveledUp
-        ? ` (+${expRes.expGained} EXP, +${coins} 💰 · ¡Subió a Nv. ${expRes.newLevel}!)`
-        : ` (+${expRes.expGained} EXP, +${coins} 💰)`;
+        ? ` (+${expRes.expGained} EXP · ¡Subió a Nv. ${expRes.newLevel}!)`
+        : ` (+${expRes.expGained} EXP)`;
     }
 
     this.save();
-    return { ok: true, leveledUp, msg: `🫐 ¡Ñam! La baya le ha sentado genial${extra}` };
+    return {
+      ok: true,
+      leveledUp,
+      msg: `🫐 ¡Ñam! La baya le ha sentado genial${extra} · Quedan ${this.data.berries}`,
+    };
   }
 
   clean() {
     this.applyElapsedTime();
     if (this.data.isEgg) return { ok: false, msg: '🥚 El huevo ya está limpito' };
     if (this.data.isSleeping) return { ok: false, msg: '💤 Despiértalo primero para bañarlo' };
+    if (Math.round(this.data.hygiene) >= 100) {
+      return { ok: false, msg: '🫧 Ya está reluciente (Higiene al 100%)' };
+    }
+    if (this.getSoapCount() < 1) {
+      return { ok: false, msg: `🫧 No te quedan Jabones · Compra un Kit en la 🛍️ Tienda (${CARE_PACK_PRICE} 💰)` };
+    }
+
+    this.data.soaps = Math.max(0, this.getSoapCount() - 1);
 
     this.data.hygiene = this.clamp(this.data.hygiene + 30);
     this.data.friendship = this.clamp(this.data.friendship + 3);
@@ -792,15 +883,18 @@ export class GameState {
     let leveledUp = false;
     if (this.canReceiveCareReward('clean')) {
       const expRes = this.addExp(20);
-      const coins = this.addCoins(5);
       leveledUp = expRes.leveledUp;
       extra = expRes.leveledUp
-        ? ` (+${expRes.expGained} EXP, +${coins} 💰 · ¡Subió a Nv. ${expRes.newLevel}!)`
-        : ` (+${expRes.expGained} EXP, +${coins} 💰)`;
+        ? ` (+${expRes.expGained} EXP · ¡Subió a Nv. ${expRes.newLevel}!)`
+        : ` (+${expRes.expGained} EXP)`;
     }
 
     this.save();
-    return { ok: true, leveledUp, msg: `🫧 ¡Qué reluciente ha quedado!${extra}` };
+    return {
+      ok: true,
+      leveledUp,
+      msg: `🫧 ¡Qué reluciente ha quedado!${extra} · Quedan ${this.data.soaps}`,
+    };
   }
 
   train() {
@@ -920,6 +1014,31 @@ export class GameState {
 
     if ((this.data.coins || 0) < item.price) {
       return { ok: false, msg: `💰 Necesitas ${item.price} Pokécuartos` };
+    }
+
+    // Consumibles básicos (se pueden comprar incluso en fase de huevo)
+    if (item.id === 'berry_pack') {
+      const qty = item.packQty || CARE_PACK_QTY;
+      this.data.coins -= item.price;
+      this.data.berries = this.getBerryCount() + qty;
+      this.save();
+      return {
+        ok: true,
+        item,
+        msg: `🫐 ¡Compraste ${qty} Bayas básicas! (Tienes x${this.data.berries})`,
+      };
+    }
+
+    if (item.id === 'soap_pack') {
+      const qty = item.packQty || CARE_PACK_QTY;
+      this.data.coins -= item.price;
+      this.data.soaps = this.getSoapCount() + qty;
+      this.save();
+      return {
+        ok: true,
+        item,
+        msg: `🫧 ¡Compraste ${qty} Jabones! (Tienes x${this.data.soaps})`,
+      };
     }
 
     // Inciensos elementales (aplican al próximo huevo)
