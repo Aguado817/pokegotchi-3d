@@ -1333,3 +1333,32 @@ setInterval(() => {
     updateUI();
   }
 }, 5000);
+
+// --- AVISO DE PELIGRO CRÍTICO Y MUERTE (HAMBRE 0% + HIGIENE 0%) ---
+let lastDangerWarningAt = 0;
+
+function checkVitalStatus() {
+  game.applyElapsedTime();
+
+  const deathEvent = game.consumeDeathEvent();
+  if (deathEvent) {
+    sound?.playError?.();
+    showToast(
+      `💀 ${deathEvent.speciesName} ha muerto por falta de cuidados... Ha aparecido un nuevo Huevo Misterioso`,
+      6000
+    );
+    render();
+    return;
+  }
+
+  if (game.isInCriticalDanger()) {
+    const now = Date.now();
+    if (now - lastDangerWarningAt >= 60000) {
+      lastDangerWarningAt = now;
+      showToast('⚠️ ¡Peligro! Hambre e Higiene por debajo del 15%. ¡Cuídalo o morirá!', 5000);
+    }
+  }
+}
+
+checkVitalStatus();
+setInterval(checkVitalStatus, 15000);
