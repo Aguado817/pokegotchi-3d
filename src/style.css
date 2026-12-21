@@ -874,3 +874,220 @@ body.habitat-space #bg-layer {
   gap: 4px;
 }
 
+/* --- MODAL GIMNASIOS --- */
+.gym-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.gym-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.gym-card.locked {
+  opacity: 0.5;
+}
+
+.gym-card.beaten {
+  border-color: rgba(74, 222, 128, 0.7);
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.gym-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gym-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.gym-sub {
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+/* --- ARENA DE COMBATE ESTILO ROJO/AZUL --- */
+.battle-panel {
+  width: min(520px, 96vw);
+  max-height: 92vh;
+  padding: 16px;
+  border-radius: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.battle-stage {
+  position: relative;
+  height: 230px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #dbeafe 0%, #bfdbfe 52%, #bbf7d0 52%, #86efac 100%);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+  padding: 12px;
+  color: #0f172a;
+}
+
+.battle-hud-box {
+  background: rgba(255, 255, 255, 0.92);
+  border: 2px solid #334155;
+  border-radius: 12px;
+  padding: 6px 10px;
+  width: 56%;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+}
+
+.battle-hud-enemy {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+}
+
+.battle-hud-player {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+}
+
+.battle-name-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.hp-track {
+  width: 100%;
+  height: 8px;
+  background: #cbd5e1;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid #475569;
+}
+
+.hp-fill {
+  height: 100%;
+  background: #22c55e;
+  transition: width 0.35s ease, background 0.35s ease;
+}
+
+.hp-fill.mid {
+  background: #eab308;
+}
+
+.hp-fill.low {
+  background: #ef4444;
+}
+
+.battle-hp-text {
+  font-size: 10px;
+  font-weight: 700;
+  text-align: right;
+  margin-top: 2px;
+  color: #334155;
+}
+
+.battle-sprite-enemy {
+  position: absolute;
+  top: 24px;
+  right: 26px;
+  height: 92px;
+  width: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.25));
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.battle-sprite-player {
+  position: absolute;
+  bottom: 8px;
+  left: 24px;
+  height: 105px;
+  width: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.25));
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.battle-hit {
+  animation: battleShake 0.35s ease;
+}
+
+@keyframes battleShake {
+  0%, 100% { transform: translateX(0); opacity: 1; }
+  25% { transform: translateX(-8px); opacity: 0.4; }
+  50% { transform: translateX(8px); opacity: 1; }
+  75% { transform: translateX(-6px); opacity: 0.5; }
+}
+
+.battle-log {
+  background: #0f172a;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 14px;
+  padding: 10px 12px;
+  min-height: 54px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #f8fafc;
+}
+
+.battle-moves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.battle-move-btn {
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.battle-move-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+  transform: translateY(-1px);
+}
+
+.battle-move-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.battle-move-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.battle-move-meta {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.battle-footer-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
