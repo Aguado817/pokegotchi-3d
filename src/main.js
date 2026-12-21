@@ -1382,3 +1382,23 @@ if (exploreLblEl) {
   });
 }
 syncExploreLabel();
+
+// --- SINCRONIZAR STOCK DE BAYAS, JABONES Y CONTADOR DE TIENDA ---
+function syncCareSuppliesUI() {
+  const berrySpan = document.querySelector('#btn-berry span');
+  if (berrySpan) berrySpan.textContent = `Dar Baya (${game.getBerryCount()})`;
+
+  const cleanSpan = document.querySelector('#btn-clean span');
+  if (cleanSpan) cleanSpan.textContent = `Limpiar (${game.getSoapCount()})`;
+
+  const tabItems = document.getElementById('tab-count-items');
+  if (tabItems) tabItems.textContent = `(${game.getShopItemsCount()})`;
+
+  if (typeof syncExploreLabel === 'function') {
+    syncExploreLabel();
+  }
+}
+
+game.onStateChange = syncCareSuppliesUI;
+syncCareSuppliesUI();
+
