@@ -1092,9 +1092,14 @@ document.getElementById('btn-sleep')?.addEventListener('click', () => {
 
 // --- EVENTOS GIMNASIOS Y COMBATE ---
 document.getElementById('btn-gyms')?.addEventListener('click', () => {
-  renderGyms();
-  openModal(gymsModal);
+  try {
+    renderGyms();
+    openModal(gymsModal);
+  } catch (err) {
+    alert('Error en Gimnasios: ' + (err?.message || err));
+  }
 });
+
 
 document.getElementById('btn-close-gyms')?.addEventListener('click', () => closeModal(gymsModal));
 gymsModal?.addEventListener('click', (e) => {
