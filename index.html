@@ -77,14 +77,73 @@
       </div>
 
       <div class="top-actions">
+        <button id="btn-gyms" class="glass-btn" title="Gimnasios de Kanto">🏟️ Gimnasios <span id="badges-count">0/8</span></button>
         <button id="btn-coins" class="glass-btn" title="Abrir Tienda">🛍️ <span id="coins-count">0</span> 💰</button>
-        <button id="btn-pokedex" class="glass-btn" title="Abrir Pokédex">📖 Pokédex <span id="dex-count">0/62</span></button>
+        <button id="btn-pokedex" class="glass-btn" title="Abrir Pokédex">📖 Pokédex <span id="dex-count">0/151</span></button>
         <button id="btn-stones" class="glass-btn" title="Ver piedras evolutivas">🎒 Piedras <span id="stone-count">0</span></button>
         <button id="btn-account" class="glass-btn" title="Sincronizar partida en la nube">☁️ Cuenta</button>
         <button id="btn-sound" class="glass-btn" title="Activar o silenciar sonido">🔊 Sonido</button>
         <button id="btn-time" class="glass-btn" title="Cambiar ambiente">☀️ Día</button>
       </div>
     </header>
+
+    <!-- Modal Gimnasios de Kanto -->
+    <div id="gyms-modal" class="modal-backdrop hidden-block">
+      <div class="glass-card pokedex-panel">
+        <div class="pokedex-header">
+          <div>
+            <h2>🏟️ Gimnasios de Kanto</h2>
+            <p id="gyms-subtitle">Gana 9 combates + el duelo contra el Líder para conseguir cada medalla</p>
+          </div>
+          <button id="btn-close-gyms" class="glass-btn">✕</button>
+        </div>
+        <div id="gyms-list" class="gym-list"></div>
+      </div>
+    </div>
+
+    <!-- Modal Arena de Combate (Rojo/Azul) -->
+    <div id="battle-modal" class="modal-backdrop hidden-block">
+      <div class="glass-card battle-panel">
+        <div class="pokedex-header">
+          <div>
+            <h2 id="battle-title">🏟️ Combate</h2>
+            <p id="battle-subtitle">Gimnasio de Kanto</p>
+          </div>
+        </div>
+
+        <div class="battle-stage">
+          <div class="battle-hud-box battle-hud-enemy">
+            <div class="battle-name-row">
+              <span id="battle-enemy-name">Rival</span>
+              <span id="battle-enemy-lvl">Nv. 10</span>
+            </div>
+            <div class="hp-track"><div id="battle-enemy-hp-bar" class="hp-fill" style="width: 100%;"></div></div>
+            <div id="battle-enemy-hp-text" class="battle-hp-text">50 / 50 PS</div>
+          </div>
+
+          <img id="battle-enemy-sprite" class="battle-sprite-enemy" alt="Rival" />
+          <img id="battle-player-sprite" class="battle-sprite-player" alt="Tu Pokémon" />
+
+          <div class="battle-hud-box battle-hud-player">
+            <div class="battle-name-row">
+              <span id="battle-player-name">Tu Pokémon</span>
+              <span id="battle-player-lvl">Nv. 10</span>
+            </div>
+            <div class="hp-track"><div id="battle-player-hp-bar" class="hp-fill" style="width: 100%;"></div></div>
+            <div id="battle-player-hp-text" class="battle-hp-text">50 / 50 PS</div>
+          </div>
+        </div>
+
+        <div id="battle-log" class="battle-log">¡Comienza el combate!</div>
+
+        <div id="battle-moves" class="battle-moves"></div>
+
+        <div class="battle-footer-actions">
+          <button id="btn-battle-potion" class="glass-btn">🧴 Poción (50 💰)</button>
+          <button id="btn-battle-run" class="glass-btn">🏃 Huir</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Modal Tienda con Pestañas -->
     <div id="shop-modal" class="modal-backdrop hidden-block">
@@ -98,7 +157,7 @@
         </div>
 
         <div class="shop-tabs">
-          <button class="shop-tab active" data-shop-tab="items">🎒 Objetos <span id="tab-count-items">(3)</span></button>
+          <button class="shop-tab active" data-shop-tab="items">🎒 Objetos <span id="tab-count-items">(6)</span></button>
           <button class="shop-tab" data-shop-tab="stones">💎 Piedras <span id="tab-count-stones">(6)</span></button>
           <button class="shop-tab" data-shop-tab="habitats">🏞️ Hábitats <span id="tab-count-habitats">(6)</span></button>
         </div>
@@ -117,7 +176,7 @@
         <div class="pokedex-header">
           <div>
             <h2>📖 Pokédex</h2>
-            <p id="dex-subtitle">0 de 62 Pokémon registrados · Toca un Pokémon para ver su ficha</p>
+            <p id="dex-subtitle">0 de 151 Pokémon registrados · Toca un Pokémon para ver su ficha</p>
           </div>
           <button id="btn-close-dex" class="glass-btn">✕</button>
         </div>
