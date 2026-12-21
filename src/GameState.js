@@ -13,7 +13,15 @@ import {
 import { loadCloudSave, upsertCloudSave } from './cloudSave.js';
 
 const STORAGE_KEY = 'pokegotchi_save_v3';
-export const MAX_EXPLORES_PER_DAY = 3;
+export const MAX_EXPLORES_PER_DAY = 5;
+export const MAX_EGG_EXPLORES_PER_DAY = 3;
+export const MAX_POKE_EXPLORES_PER_DAY = 5;
+export const EGG_PASSIVE_PROGRESS_PER_HOUR = 25; // 100% en 4 horas
+export const EGG_PET_PROGRESS = 20;
+export const EGG_EXPLORE_PROGRESS = 10;
+export const EGG_PET_COOLDOWN_MS = 6 * 60 * 1000;
+export const EGG_EXPLORE_COOLDOWN_MS = 15 * 60 * 1000;
+export const POKE_EXPLORE_COOLDOWN_MS = 10 * 60 * 1000;
 export const MAX_LEVEL = 50;
 export const MIN_FAREWELL_LEVEL = 30;
 const CARE_REWARD_COOLDOWN_MS = 15000;
@@ -24,6 +32,15 @@ function getTodayKey() {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function formatRemainingTime(ms) {
+  const totalSec = Math.max(1, Math.ceil(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  if (min <= 0) return `${sec}s`;
+  if (sec === 0) return `${min}m`;
+  return `${min}m ${sec}s`;
 }
 
 function createEmptyStones() {
@@ -107,8 +124,25 @@ export class GameState {
         ? [...new Set(['meadow', ...existing.unlockedHabitats])]
         : ['meadow'];
     const activeHabitat = HABITATS[existing?.activeHabitat] ? existing.activeHabitat : 'meadow';
+
     const today = getTodayKey();
-    const exploresUsedToday = existing?.exploreDate === today ? (existing.exploresUsedToday ?? 0) : 0;
+    const sameDay = existing?.exploreDate === today;
+    const legacyUsed = sameDay ? Math.max(0, Number(existing?.exploresUsedToday) || 0) : 0;
+    const eggExploresUsedToday = sameDay
+      ? typeof existing?.eggExploresUsedToday === 'number'
+        ? Math.max(0, Math.min(MAX_EGG_EXPLORES_PER_DAY, Math.floor(existing.eggExploresUsedToday)))
+        : existing?.isEgg
+          ? Math.min(MAX_EGG_EXPLORES_PER_DAY, legacyUsed)
+          : 0
+      : 0;
+    const pokeExploresUsedToday = sameDay
+      ? typeof existing?.pokeExploresUsedToday === 'number'
+        ? Math.max(0, Math.min(MAX_POKE_EXPLORES_PER_DAY, Math.floor(existing.pokeExploresUsedToday)))
+        : existing?.isEgg
+          ? 0
+          : Math.min(MAX_POKE_EXPLORES_PER_DAY, legacyUsed)
+      : 0;
+    const lastExploreAt = Math.max(0, Number(existing?.lastExploreAt) || 0);
 
     // Excluir Pokémon muertos hasta tener registrados todos los demás starters
     const aliveStarters = STARTER_IDS.filter((id) => !deadStarters.includes(id));
@@ -160,7 +194,11 @@ export class GameState {
       completedFinals,
       stones,
       exploreDate: today,
-      exploresUsedToday,
+      exploresUsedToday: eggExploresUsedToday,
+      eggExploresUsedToday,
+      pokeExploresUsedToday,
+      lastEggPetAt: 0,
+      lastExploreAt,
       lastUpdated: Date.now(),
     };
   }
@@ -208,7 +246,38 @@ export class GameState {
     if (merged.exploreDate !== today) {
       merged.exploreDate = today;
       merged.exploresUsedToday = 0;
+      merged.eggExploresUsedToday = 0;
+      merged.pokeExploresUsedToday = 0;
+    } else {
+      const legacyUsed = Math.max(0, Number(parsed?.exploresUsedToday) || 0);
+      if (typeof parsed?.eggExploresUsedToday === 'number') {
+        merged.eggExploresUsedToday = Math.max(
+          0,
+          Math.min(MAX_EGG_EXPLORES_PER_DAY, Math.floor(parsed.eggExploresUsedToday))
+        );
+      } else {
+        merged.eggExploresUsedToday = parsed?.isEgg
+          ? Math.min(MAX_EGG_EXPLORES_PER_DAY, legacyUsed)
+          : 0;
+      }
+
+      if (typeof parsed?.pokeExploresUsedToday === 'number') {
+        merged.pokeExploresUsedToday = Math.max(
+          0,
+          Math.min(MAX_POKE_EXPLORES_PER_DAY, Math.floor(parsed.pokeExploresUsedToday))
+        );
+      } else {
+        merged.pokeExploresUsedToday = parsed?.isEgg
+          ? 0
+          : Math.min(MAX_POKE_EXPLORES_PER_DAY, legacyUsed);
+      }
+      merged.exploresUsedToday = parsed?.isEgg
+        ? merged.eggExploresUsedToday
+        : merged.pokeExploresUsedToday;
     }
+
+    merged.lastEggPetAt = Math.max(0, Number(parsed?.lastEggPetAt) || 0);
+    merged.lastExploreAt = Math.max(0, Number(parsed?.lastExploreAt) || 0);
 
     merged.speciesId = migrateLegacySpeciesId(merged.speciesId);
     if (!SPECIES[merged.speciesId] || SPECIES[merged.speciesId].isTrophy) {
@@ -389,13 +458,37 @@ export class GameState {
     if (this.data.exploreDate !== today) {
       this.data.exploreDate = today;
       this.data.exploresUsedToday = 0;
+      this.data.eggExploresUsedToday = 0;
+      this.data.pokeExploresUsedToday = 0;
       this.save();
     }
   }
 
+  getMaxExplores() {
+    return this.data.isEgg ? MAX_EGG_EXPLORES_PER_DAY : MAX_POKE_EXPLORES_PER_DAY;
+  }
+
   getRemainingExplores() {
     this.refreshExploreCounter();
-    return Math.max(0, MAX_EXPLORES_PER_DAY - this.data.exploresUsedToday);
+    if (this.data.isEgg) {
+      return Math.max(0, MAX_EGG_EXPLORES_PER_DAY - (this.data.eggExploresUsedToday || 0));
+    }
+    return Math.max(0, MAX_POKE_EXPLORES_PER_DAY - (this.data.pokeExploresUsedToday || 0));
+  }
+
+  getEggPetCooldownRemainingMs() {
+    const last = Number(this.data.lastEggPetAt) || 0;
+    if (last <= 0) return 0;
+    const elapsed = Math.max(0, Date.now() - last);
+    return Math.max(0, EGG_PET_COOLDOWN_MS - elapsed);
+  }
+
+  getExploreCooldownRemainingMs() {
+    const last = Number(this.data.lastExploreAt) || 0;
+    if (last <= 0) return 0;
+    const cooldown = this.data.isEgg ? EGG_EXPLORE_COOLDOWN_MS : POKE_EXPLORE_COOLDOWN_MS;
+    const elapsed = Math.max(0, Date.now() - last);
+    return Math.max(0, cooldown - elapsed);
   }
 
   getStoneCount(stoneId) {
@@ -445,7 +538,7 @@ export class GameState {
     if (hours <= 0) return;
 
     if (this.data.isEgg) {
-      this.data.eggProgress = this.clamp(this.data.eggProgress + hours * 20);
+      this.data.eggProgress = this.clamp(this.data.eggProgress + hours * EGG_PASSIVE_PROGRESS_PER_HOUR);
     } else {
       this.data.ageHours += hours;
       const sleepRate = this.getPersonality().id === 'dormilon' ? 50 : 25;
@@ -522,6 +615,8 @@ export class GameState {
     this.data.friendship = 60;
     this.data.energy = 95;
     this.data.hygiene = 95;
+    this.data.lastEggPetAt = 0;
+    this.data.lastExploreAt = 0;
     this.registerDex(this.data.speciesId);
     this.save();
     return this.getCurrentSpecies();
@@ -618,13 +713,25 @@ export class GameState {
   pet() {
     this.applyElapsedTime();
     if (this.data.isEgg) {
-      this.data.eggProgress = this.clamp(this.data.eggProgress + 12);
+      if (this.canHatch()) {
+        return { ok: true, msg: '✨ ¡El huevo tiembla! Ya puedes eclosionarlo' };
+      }
+      const remainingMs = this.getEggPetCooldownRemainingMs();
+      if (remainingMs > 0) {
+        return {
+          ok: false,
+          cooldownMs: remainingMs,
+          msg: `⏳ Espera ${formatRemainingTime(remainingMs)} para darle calor de nuevo`,
+        };
+      }
+      this.data.lastEggPetAt = Date.now();
+      this.data.eggProgress = this.clamp(this.data.eggProgress + EGG_PET_PROGRESS);
       this.save();
       return {
         ok: true,
         msg: this.canHatch()
           ? '✨ ¡El huevo tiembla! Ya puedes eclosionarlo'
-          : '🔥 Le das calorcito al huevo...',
+          : `🔥 Le das calorcito al huevo (+${EGG_PET_PROGRESS}%)`,
       };
     }
     if (this.data.isSleeping) {
@@ -732,11 +839,33 @@ export class GameState {
     if (this.data.isSleeping) {
       return { ok: false, msg: '💤 Despiértalo primero para salir a explorar' };
     }
-    if (this.data.exploresUsedToday >= MAX_EXPLORES_PER_DAY) {
-      return { ok: false, msg: '🌿 Ya agotaste tus 3 exploraciones de hoy' };
+
+    if (this.data.isEgg) {
+      if ((this.data.eggExploresUsedToday || 0) >= MAX_EGG_EXPLORES_PER_DAY) {
+        return { ok: false, msg: '🌿 Ya agotaste tus 3 exploraciones de huevo de hoy' };
+      }
+    } else if ((this.data.pokeExploresUsedToday || 0) >= MAX_POKE_EXPLORES_PER_DAY) {
+      return { ok: false, msg: '🌿 Ya agotaste tus 5 exploraciones de hoy' };
     }
 
-    this.data.exploresUsedToday += 1;
+    const remainingMs = this.getExploreCooldownRemainingMs();
+    if (remainingMs > 0) {
+      return {
+        ok: false,
+        cooldownMs: remainingMs,
+        msg: `⏳ Espera ${formatRemainingTime(remainingMs)} para volver a explorar`,
+      };
+    }
+
+    this.data.lastExploreAt = Date.now();
+    if (this.data.isEgg) {
+      this.data.eggExploresUsedToday = (this.data.eggExploresUsedToday || 0) + 1;
+      this.data.exploresUsedToday = this.data.eggExploresUsedToday;
+    } else {
+      this.data.pokeExploresUsedToday = (this.data.pokeExploresUsedToday || 0) + 1;
+      this.data.exploresUsedToday = this.data.pokeExploresUsedToday;
+    }
+
     let expRes = { expGained: 0, leveledUp: false, newLevel: this.data.level };
     const coins = this.addCoins(30);
 
@@ -745,7 +874,7 @@ export class GameState {
       this.data.friendship = this.clamp(this.data.friendship + 5);
       expRes = this.addExp(100);
     } else {
-      this.data.eggProgress = this.clamp(this.data.eggProgress + 6);
+      this.data.eggProgress = this.clamp(this.data.eggProgress + EGG_EXPLORE_PROGRESS);
     }
 
     let foundStone = null;
@@ -763,22 +892,24 @@ export class GameState {
 
     this.save();
 
+    const eggTxt = this.data.isEgg ? `+${EGG_EXPLORE_PROGRESS}% incubación, ` : '';
     const expTxt = expRes.expGained > 0 ? `+${expRes.expGained} EXP, ` : '';
     const lvlTxt = expRes.leveledUp ? ` 🎉 ¡Nv. ${expRes.newLevel}!` : '';
+    const readyTxt = this.data.isEgg && this.canHatch() ? ' ✨ ¡Listo para eclosionar!' : '';
 
     if (foundStone) {
       return {
         ok: true,
         foundStone,
         leveledUp: expRes.leveledUp,
-        msg: `${foundStone.emoji} ¡Encontraste una ${foundStone.name}! (${expTxt}+${coins} 💰)${lvlTxt}`,
+        msg: `${foundStone.emoji} ¡Encontraste una ${foundStone.name}! (${eggTxt}${expTxt}+${coins} 💰)${lvlTxt}${readyTxt}`,
       };
     }
     return {
       ok: true,
       foundStone: null,
       leveledUp: expRes.leveledUp,
-      msg: `🌿 Exploración completada (${expTxt}+${coins} 💰)${lvlTxt}`,
+      msg: `🌿 Exploración completada (${eggTxt}${expTxt}+${coins} 💰)${lvlTxt}${readyTxt}`,
     };
   }
 
