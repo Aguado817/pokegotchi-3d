@@ -1091,3 +1091,27 @@ body.habitat-space #bg-layer {
   justify-content: space-between;
   gap: 8px;
 }
+
+.battle-hud-box {
+  z-index: 2;
+}
+
+.battle-sprite-enemy {
+  top: 24px;
+  right: 16px;
+  height: 74px;
+  max-width: 120px;
+  width: auto;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.battle-sprite-player {
+  bottom: 8px;
+  left: 16px;
+  height: 88px;
+  max-width: 130px;
+  width: auto;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
