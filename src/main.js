@@ -11,8 +11,16 @@ import {
   ALL_HABITATS_LIST,
   TROPHY_RULES,
   getSpriteUrl,
+  getBackSpriteUrl,
   getFallbackSpriteUrl,
 } from './species.js';
+import {
+  GYMS,
+  WINS_PER_GYM,
+  computeFighterStats,
+  createGymEncounter,
+  calculateDamage,
+} from './gyms.js';
 import { sound } from './sound.js';
 import {
   isCloudConfigured,
@@ -28,6 +36,7 @@ let timeModeIndex = 0;
 let isAnimatingEvent = false;
 let currentSession = null;
 let activeShopTab = 'items';
+let activeBattle = null;
 const pokeLoreCache = new Map();
 
 const eggEl = document.getElementById('egg-sprite');
@@ -36,6 +45,8 @@ const petWrapper = document.getElementById('pet-wrapper');
 const fxLayer = document.getElementById('fx-layer');
 const toastEl = document.getElementById('status-toast');
 const flashEl = document.getElementById('evo-flash');
+const gymsModal = document.getElementById('gyms-modal');
+const battleModal = document.getElementById('battle-modal');
 const shopModal = document.getElementById('shop-modal');
 const dexModal = document.getElementById('pokedex-modal');
 const dexDetailModal = document.getElementById('dex-detail-modal');
@@ -160,6 +171,324 @@ function updateHabitat() {
   document.body.classList.add(`habitat-${active}`);
 }
 
+// --- GIMNASIOS Y COMBATE ESTILO ROJO/AZUL ---
+function renderGyms() {
+  const listEl = document.getElementById('gyms-list');
+  const subEl = document.getElementById('gyms-subtitle');
+  if (!listEl) return;
+
+  const badges = game.data.badges || [];
+  if (subEl) {
+    subEl.textContent = `Medallas: ${badges.length}/8 · 9 entrenadores + 1 Líder por gimnasio`;
+  }
+
+  listEl.innerHTML = GYMS.map((gym) => {
+    const unlocked = game.isGymUnlocked(gym.id);
+    const beaten = badges.includes(gym.id);
+    const wins = game.getGymWins(gym.id);
+    const isLeaderNext = !beaten && wins >= WINS_PER_GYM - 1;
+    const trophyHint = gym.trophyId ? ` · 🏆 ${SPECIES[gym.trophyId].name}` : '';
+    const btnText = !unlocked
+      ? '🔒 Bloqueado'
+      : isLeaderNext
+        ? `⚔️ Retar a ${gym.leader}`
+        : beaten
+          ? '⚔️ Revancha'
+          : `⚔️ Combate (${wins + 1}/10)`;
+
+    return `
+      <div class="gym-card ${!unlocked ? 'locked' : ''} ${beaten ? 'beaten' : ''}">
+        <div class="gym-info">
+          <div class="gym-title">${gym.badgeEmoji} ${gym.id}. ${gym.name} — ${gym.leader} ${beaten ? '✅' : ''}</div>
+          <div class="gym-sub">
+            ${gym.badgeName} · Nv. ${gym.trainerLevel[0]}-${gym.leaderLevel} · Progreso: ${wins}/10${trophyHint}
+          </div>
+        </div>
+        <button
+          class="glass-btn"
+          data-gym-id="${gym.id}"
+          ${!unlocked ? 'disabled' : ''}
+        >
+          ${btnText}
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+function updateBattleHUD() {
+  if (!activeBattle) return;
+  const { player, enemy } = activeBattle;
+  const pSp = SPECIES[player.speciesId];
+  const eSp = SPECIES[enemy.speciesId];
+
+  document.getElementById('battle-player-name').textContent = pSp.name;
+  document.getElementById('battle-player-lvl').textContent = `Nv. ${player.level}`;
+  document.getElementById('battle-enemy-name').textContent = eSp.name;
+  document.getElementById('battle-enemy-lvl').textContent = `Nv. ${enemy.level}`;
+
+  const pPct = Math.max(0, Math.round((player.hp / player.maxHp) * 100));
+  const ePct = Math.max(0, Math.round((enemy.hp / enemy.maxHp) * 100));
+
+  const pBar = document.getElementById('battle-player-hp-bar');
+  const eBar = document.getElementById('battle-enemy-hp-bar');
+  pBar.style.width = `${pPct}%`;
+  eBar.style.width = `${ePct}%`;
+
+  pBar.className = `hp-fill ${pPct <= 25 ? 'low' : pPct <= 50 ? 'mid' : ''}`.trim();
+  eBar.className = `hp-fill ${ePct <= 25 ? 'low' : ePct <= 50 ? 'mid' : ''}`.trim();
+
+  document.getElementById('battle-player-hp-text').textContent = `${Math.max(0, player.hp)} / ${player.maxHp} PS`;
+  document.getElementById('battle-enemy-hp-text').textContent = `${Math.max(0, enemy.hp)} / ${enemy.maxHp} PS`;
+}
+
+function renderBattleMoves() {
+  if (!activeBattle) return;
+  const container = document.getElementById('battle-moves');
+  if (!container) return;
+
+  const disabled = activeBattle.busy || activeBattle.finished;
+  container.innerHTML = activeBattle.player.moves
+    .map(
+      (m, idx) => `
+      <button
+        class="battle-move-btn"
+        data-move-idx="${idx}"
+        ${disabled || m.pp <= 0 ? 'disabled' : ''}
+      >
+        <div class="battle-move-title">${m.emoji} ${m.name}</div>
+        <div class="battle-move-meta">${m.desc} · PP ${m.pp}/${m.maxPp}</div>
+      </button>
+    `
+    )
+    .join('');
+
+  const potionBtn = document.getElementById('btn-battle-potion');
+  const runBtn = document.getElementById('btn-battle-run');
+  if (potionBtn) potionBtn.disabled = disabled || activeBattle.player.hp >= activeBattle.player.maxHp;
+  if (runBtn) runBtn.disabled = activeBattle.busy;
+  if (runBtn) runBtn.textContent = activeBattle.finished ? '✕ Cerrar' : '🏃 Huir';
+}
+
+function setBattleLog(text) {
+  const logEl = document.getElementById('battle-log');
+  if (logEl) logEl.textContent = text;
+}
+
+function flashBattleHit(targetId) {
+  const el = document.getElementById(targetId);
+  if (!el) return;
+  el.classList.remove('battle-hit');
+  void el.offsetWidth;
+  el.classList.add('battle-hit');
+}
+
+function wait(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function startGymBattleFlow(gymId) {
+  const startRes = game.startGymBattle(gymId);
+  if (!startRes.ok) {
+    showToast(startRes.msg);
+    return;
+  }
+
+  const wins = game.getGymWins(gymId);
+  const encounter = createGymEncounter(gymId, wins);
+  if (!encounter) return;
+
+  const d = game.data;
+  const player = computeFighterStats({
+    speciesId: d.speciesId,
+    level: d.level,
+    personalityId: d.personalityId,
+    hunger: d.hunger,
+    friendship: d.friendship,
+    hygiene: d.hygiene,
+    isEnemy: false,
+  });
+
+  activeBattle = {
+    ...encounter,
+    player,
+    busy: false,
+    finished: false,
+  };
+
+  const pSp = SPECIES[player.speciesId];
+  const eSp = SPECIES[encounter.enemy.speciesId];
+
+  document.getElementById('battle-title').textContent = `${encounter.gym.badgeEmoji} ${encounter.gym.name}`;
+  document.getElementById('battle-subtitle').textContent = encounter.isLeader
+    ? `¡Combate por la ${encounter.gym.badgeName} contra ${encounter.trainerTitle}!`
+    : `${encounter.trainerTitle} · Combate ${Math.min(9, wins + 1)}/10`;
+
+  const pImg = document.getElementById('battle-player-sprite');
+  pImg.src = getBackSpriteUrl(pSp.dexId);
+  pImg.onerror = () => {
+    pImg.onerror = null;
+    pImg.src = getFallbackSpriteUrl(pSp.dexId);
+  };
+
+  const eImg = document.getElementById('battle-enemy-sprite');
+  eImg.src = getSpriteUrl(eSp.dexId);
+  eImg.onerror = () => {
+    eImg.onerror = null;
+    eImg.src = getFallbackSpriteUrl(eSp.dexId);
+  };
+
+  closeModal(gymsModal);
+  updateUI();
+  updateBattleHUD();
+  renderBattleMoves();
+  setBattleLog(`¡${encounter.trainerTitle} envía a ${eSp.name} (Nv. ${encounter.enemy.level})! ¿Qué hará ${pSp.name}?`);
+  openModal(battleModal);
+}
+
+async function executeAttack(attacker, defender, move, isPlayerAttacking) {
+  const attName = SPECIES[attacker.speciesId].name;
+  const defName = SPECIES[defender.speciesId].name;
+  const targetSpriteId = isPlayerAttacking ? 'battle-enemy-sprite' : 'battle-player-sprite';
+
+  move.pp = Math.max(0, move.pp - 1);
+
+  if (move.kind === 'boost') {
+    attacker.atkStage = Math.min(3, attacker.atkStage + 1);
+    attacker.defStage = Math.min(3, attacker.defStage + 1);
+    sound.playPet(false);
+    setBattleLog(`${attName} usó ${move.name}. ¡Subieron su Ataque y su Defensa!`);
+    await wait(900);
+    return false;
+  }
+
+  const res = calculateDamage(attacker, defender, move);
+  if (!res.hit) {
+    setBattleLog(`${attName} usó ${move.name}... ¡pero falló!`);
+    await wait(900);
+    return false;
+  }
+
+  defender.hp = Math.max(0, defender.hp - res.damage);
+  sound.playExplore(res.crit);
+  flashBattleHit(targetSpriteId);
+  updateBattleHUD();
+
+  const critTxt = res.crit ? ' ¡Golpe crítico!' : '';
+  setBattleLog(`${attName} usó ${move.name} e hizo ${res.damage} de daño a ${defName}.${critTxt}`);
+  await wait(1000);
+
+  return defender.hp <= 0;
+}
+
+async function finishBattle(playerWon) {
+  if (!activeBattle) return;
+  activeBattle.finished = true;
+  activeBattle.busy = false;
+
+  if (playerWon) {
+    sound.playEvolution();
+    const res = game.recordGymVictory(activeBattle.gym, activeBattle.isLeader);
+    let msg = `🏆 ¡Victoria! +${res.expRes.expGained} EXP · +${res.coinsGained} 💰`;
+    if (res.expRes.leveledUp) msg += ` · ¡Subió a Nv. ${res.expRes.newLevel}!`;
+    if (res.newBadge) {
+      msg += ` · ¡Ganaste la ${activeBattle.gym.badgeEmoji} ${activeBattle.gym.badgeName}!`;
+    }
+    if (res.unlockedTrophies.length > 0) {
+      const names = res.unlockedTrophies.map((t) => `${t.emoji} ${t.name}`).join(', ');
+      msg += ` · 🏆 Trofeo desbloqueado: ${names}!`;
+    }
+    setBattleLog(msg);
+    showToast(msg);
+  } else {
+    game.recordGymDefeat();
+    const pName = SPECIES[activeBattle.player.speciesId].name;
+    const msg = `💫 ${pName} se ha debilitado. Cuídalo y vuelve a intentarlo.`;
+    setBattleLog(msg);
+    showToast(msg);
+  }
+
+  updateUI();
+  renderBattleMoves();
+}
+
+async function handlePlayerMove(moveIdx) {
+  if (!activeBattle || activeBattle.busy || activeBattle.finished) return;
+  const move = activeBattle.player.moves[moveIdx];
+  if (!move || move.pp <= 0) return;
+
+  activeBattle.busy = true;
+  renderBattleMoves();
+
+  const enemyMoves = activeBattle.enemy.moves.filter((m) => m.pp > 0);
+  const enemyMove = enemyMoves[Math.floor(Math.random() * enemyMoves.length)] || activeBattle.enemy.moves[0];
+
+  const playerFirst = activeBattle.player.spd >= activeBattle.enemy.spd;
+
+  if (playerFirst) {
+    const enemyKO = await executeAttack(activeBattle.player, activeBattle.enemy, move, true);
+    if (enemyKO) {
+      await finishBattle(true);
+      return;
+    }
+    const playerKO = await executeAttack(activeBattle.enemy, activeBattle.player, enemyMove, false);
+    if (playerKO) {
+      await finishBattle(false);
+      return;
+    }
+  } else {
+    const playerKO = await executeAttack(activeBattle.enemy, activeBattle.player, enemyMove, false);
+    if (playerKO) {
+      await finishBattle(false);
+      return;
+    }
+    const enemyKO = await executeAttack(activeBattle.player, activeBattle.enemy, move, true);
+    if (enemyKO) {
+      await finishBattle(true);
+      return;
+    }
+  }
+
+  activeBattle.busy = false;
+  setBattleLog(`¿Qué hará ${SPECIES[activeBattle.player.speciesId].name}?`);
+  renderBattleMoves();
+}
+
+async function handleBattlePotion() {
+  if (!activeBattle || activeBattle.busy || activeBattle.finished) return;
+  if (activeBattle.player.hp >= activeBattle.player.maxHp) return;
+
+  const res = game.useBattlePotion();
+  if (!res.ok) {
+    showToast(res.msg);
+    return;
+  }
+
+  activeBattle.busy = true;
+  renderBattleMoves();
+
+  const heal = Math.round(activeBattle.player.maxHp * 0.45);
+  activeBattle.player.hp = Math.min(activeBattle.player.maxHp, activeBattle.player.hp + heal);
+  sound.playClean();
+  updateUI();
+  updateBattleHUD();
+  setBattleLog(`🧴 Usaste una Poción (-50 💰). ¡${SPECIES[activeBattle.player.speciesId].name} recuperó ${heal} PS!`);
+  await wait(950);
+
+  const enemyMoves = activeBattle.enemy.moves.filter((m) => m.pp > 0);
+  const enemyMove = enemyMoves[Math.floor(Math.random() * enemyMoves.length)] || activeBattle.enemy.moves[0];
+  const playerKO = await executeAttack(activeBattle.enemy, activeBattle.player, enemyMove, false);
+  if (playerKO) {
+    await finishBattle(false);
+    return;
+  }
+
+  activeBattle.busy = false;
+  setBattleLog(`¿Qué hará ${SPECIES[activeBattle.player.speciesId].name}?`);
+  renderBattleMoves();
+}
+
+// --- TIENDA ---
 function setShopTab(tab) {
   activeShopTab = tab;
   document.querySelectorAll('.shop-tab').forEach((btn) => {
@@ -488,6 +817,7 @@ function updateUI() {
   const sp = game.getCurrentSpecies();
   const personality = game.getPersonality();
 
+  document.getElementById('badges-count').textContent = `${(d.badges || []).length}/8`;
   document.getElementById('coins-count').textContent = `${d.coins || 0}`;
   document.getElementById('dex-count').textContent = `${d.pokedex.length}/${ALL_SPECIES_LIST.length}`;
   document.getElementById('stone-count').textContent = `${game.getTotalStones()}`;
@@ -760,6 +1090,39 @@ document.getElementById('btn-sleep')?.addEventListener('click', () => {
   updateUI();
 });
 
+// --- EVENTOS GIMNASIOS Y COMBATE ---
+document.getElementById('btn-gyms')?.addEventListener('click', () => {
+  renderGyms();
+  openModal(gymsModal);
+});
+
+document.getElementById('btn-close-gyms')?.addEventListener('click', () => closeModal(gymsModal));
+gymsModal?.addEventListener('click', (e) => {
+  if (e.target === gymsModal) closeModal(gymsModal);
+});
+
+document.getElementById('gyms-list')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-gym-id]');
+  if (!btn || btn.disabled) return;
+  startGymBattleFlow(Number(btn.dataset.gymId));
+});
+
+document.getElementById('battle-moves')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-move-idx]');
+  if (!btn || btn.disabled) return;
+  handlePlayerMove(Number(btn.dataset.moveIdx));
+});
+
+document.getElementById('btn-battle-potion')?.addEventListener('click', handleBattlePotion);
+
+document.getElementById('btn-battle-run')?.addEventListener('click', () => {
+  if (activeBattle?.busy) return;
+  const wasFinished = Boolean(activeBattle?.finished);
+  activeBattle = null;
+  closeModal(battleModal);
+  if (!wasFinished) showToast('🏃 Escapaste del combate');
+});
+
 // --- TIENDA ---
 document.getElementById('btn-coins')?.addEventListener('click', () => {
   renderShop();
@@ -948,6 +1311,8 @@ async function initAuth() {
   }
 }
 
+closeModal(gymsModal);
+closeModal(battleModal);
 closeModal(shopModal);
 closeModal(dexModal);
 closeModal(dexDetailModal);
@@ -958,7 +1323,7 @@ updateUI();
 initAuth();
 
 setInterval(() => {
-  if (!isAnimatingEvent) {
+  if (!isAnimatingEvent && !activeBattle) {
     game.applyElapsedTime();
     updateUI();
   }
