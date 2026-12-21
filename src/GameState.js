@@ -79,9 +79,10 @@ export class GameState {
     const stones = { ...createEmptyStones(), ...(existing?.stones ?? {}) };
     const farewellsByType = { ...createEmptyFarewellsByType(), ...(existing?.farewellsByType ?? {}) };
     const badges = Array.isArray(existing?.badges) ? [...new Set(existing.badges)] : [];
-    const gymProgress = existing?.gymProgress && typeof existing.gymProgress === 'object'
-      ? { ...existing.gymProgress }
-      : {};
+    const gymProgress =
+      existing?.gymProgress && typeof existing.gymProgress === 'object'
+        ? { ...existing.gymProgress }
+        : {};
     const coins = Number(existing?.coins) || 0;
     const unlockedHabitats =
       Array.isArray(existing?.unlockedHabitats) && existing.unlockedHabitats.length > 0
@@ -146,9 +147,10 @@ export class GameState {
     merged.badges = Array.isArray(parsed?.badges)
       ? [...new Set(parsed.badges.filter((n) => Number.isInteger(n) && n >= 1 && n <= 8))]
       : [];
-    merged.gymProgress = parsed?.gymProgress && typeof parsed.gymProgress === 'object'
-      ? { ...parsed.gymProgress }
-      : {};
+    merged.gymProgress =
+      parsed?.gymProgress && typeof parsed.gymProgress === 'object'
+        ? { ...parsed.gymProgress }
+        : {};
     merged.activeIncense = ['fire', 'water', 'electric'].includes(parsed?.activeIncense)
       ? parsed.activeIncense
       : null;
@@ -842,6 +844,83 @@ export class GameState {
       equippedOnly: false,
       msg: `${hab.emoji} ¡Desbloqueaste y equipaste ${hab.name}!`,
     };
+  }
+
+  isGymUnlocked(gymId) {
+    if (gymId <= 1) return true;
+    return (this.data.badges || []).includes(gymId - 1);
+  }
+
+  getGymWins(gymId) {
+    return Math.min(10, Number(this.data.gymProgress?.[gymId]) || 0);
+  }
+
+  canStartGymBattle(gymId) {
+    this.applyElapsedTime();
+    if (this.data.isEgg) return { ok: false, msg: '🥚 El huevo no puede combatir en gimnasios' };
+    if (this.data.isSleeping) return { ok: false, msg: '💤 Despiértalo primero para combatir' };
+    if (!this.isGymUnlocked(gymId)) {
+      return { ok: false, msg: `🔒 Gana primero la medalla del Gimnasio ${gymId - 1}` };
+    }
+    const energyCost = this.getPersonality().id === 'dormilon' ? 10 : 15;
+    if (this.data.energy < energyCost) {
+      return { ok: false, msg: `⚡ Necesita al menos ${energyCost}% de energía para combatir` };
+    }
+    return { ok: true, energyCost };
+  }
+
+  startGymBattle(gymId) {
+    const check = this.canStartGymBattle(gymId);
+    if (!check.ok) return check;
+    this.data.energy = this.clamp(this.data.energy - check.energyCost);
+    this.data.hygiene = this.clamp(this.data.hygiene - 5);
+    this.save();
+    return { ok: true };
+  }
+
+  recordGymVictory(gym, isLeader) {
+    if (!this.data.gymProgress) this.data.gymProgress = {};
+    if (!Array.isArray(this.data.badges)) this.data.badges = [];
+
+    const prevWins = this.getGymWins(gym.id);
+    const nextWins = isLeader ? 10 : Math.min(9, prevWins + 1);
+    this.data.gymProgress[gym.id] = Math.max(prevWins, nextWins);
+
+    let newBadge = false;
+    let bonusCoins = 0;
+    if (isLeader && !this.data.badges.includes(gym.id)) {
+      this.data.badges.push(gym.id);
+      this.data.badges.sort((a, b) => a - b);
+      newBadge = true;
+      bonusCoins = gym.rewardCoins || 0;
+    }
+
+    const baseExp = isLeader ? 220 + gym.id * 35 : 120 + gym.id * 25;
+    const baseCoins = (isLeader ? 80 + gym.id * 20 : 35 + gym.id * 10) + bonusCoins;
+
+    this.data.friendship = this.clamp(this.data.friendship + (isLeader ? 10 : 5));
+    const expRes = this.addExp(baseExp);
+    const coinsGained = this.addCoins(baseCoins);
+    const unlockedTrophies = this.checkTrophyUnlocks();
+
+    this.save();
+    return { expRes, coinsGained, newBadge, unlockedTrophies };
+  }
+
+  recordGymDefeat() {
+    this.data.energy = this.clamp(this.data.energy - 8);
+    this.data.friendship = this.clamp(this.data.friendship - 4);
+    this.save();
+  }
+
+  useBattlePotion() {
+    const cost = 50;
+    if ((this.data.coins || 0) < cost) {
+      return { ok: false, msg: `💰 Necesitas ${cost} Pokécuartos para usar una Poción` };
+    }
+    this.data.coins -= cost;
+    this.save();
+    return { ok: true, cost };
   }
 
   toggleSleep() {
