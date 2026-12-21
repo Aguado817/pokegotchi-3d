@@ -1402,3 +1402,93 @@ function syncCareSuppliesUI() {
 game.onStateChange = syncCareSuppliesUI;
 syncCareSuppliesUI();
 
+// --- CONFIRMACIÓN DE COMPRA EN LA TIENDA ---
+(() => {
+  const shopContainer = document.querySelector('#shop-modal .shop-grid-container');
+  if (!shopContainer) return;
+
+  const confirmModal = document.createElement('div');
+  confirmModal.id = 'shop-confirm-modal';
+  confirmModal.className = 'modal-backdrop hidden-block';
+  confirmModal.style.zIndex = '9999';
+  confirmModal.innerHTML = `
+    <div class="glass-card pokedex-panel" style="max-width: 340px; width: 90%; text-align: center; padding: 1.25rem;">
+      <h3 style="margin: 0 0 0.5rem;">🛍️ Confirmar compra</h3>
+      <p id="shop-confirm-msg" style="margin: 0 0 0.5rem; font-size: 0.95rem;"></p>
+      <p id="shop-confirm-balance" style="margin: 0 0 1rem; font-size: 0.85rem; opacity: 0.85;"></p>
+      <div style="display: flex; gap: 0.6rem; justify-content: center;">
+        <button id="btn-shop-confirm-cancel" class="glass-btn" style="flex: 1;">Cancelar</button>
+        <button id="btn-shop-confirm-ok" class="glass-btn" style="flex: 1; background: rgba(34, 197, 94, 0.35); border-color: rgba(74, 222, 128, 0.6);">Comprar</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(confirmModal);
+
+  const msgEl = confirmModal.querySelector('#shop-confirm-msg');
+  const balanceEl = confirmModal.querySelector('#shop-confirm-balance');
+  const cancelBtn = confirmModal.querySelector('#btn-shop-confirm-cancel');
+  const okBtn = confirmModal.querySelector('#btn-shop-confirm-ok');
+
+  let pendingTarget = null;
+  let bypassConfirm = false;
+
+  function closeConfirm() {
+    pendingTarget = null;
+    confirmModal.classList.add('hidden-block');
+  }
+
+  cancelBtn.addEventListener('click', closeConfirm);
+  confirmModal.addEventListener('click', (e) => {
+    if (e.target === confirmModal) closeConfirm();
+  });
+
+  okBtn.addEventListener('click', () => {
+    const target = pendingTarget;
+    closeConfirm();
+    if (!target) return;
+    bypassConfirm = true;
+    try {
+      target.click();
+    } finally {
+      bypassConfirm = false;
+    }
+  });
+
+  shopContainer.addEventListener(
+    'click',
+    (e) => {
+      if (bypassConfirm) return;
+
+      const btn = e.target.closest('button');
+      const card = e.target.closest('.dex-card, .shop-card') || btn?.parentElement;
+      if (!card || !shopContainer.contains(card)) return;
+      if (btn?.disabled) return;
+
+      const actionText = (btn ? btn.textContent : card.textContent || '').trim();
+      if (/equipar|equipado|activo/i.test(actionText)) return;
+
+      const priceMatch =
+        actionText.match(/(\d+)\s*💰/) || (card.textContent || '').match(/(\d+)\s*💰/);
+      if (!priceMatch) return;
+
+      const price = Number(priceMatch[1]);
+      if (!price || price <= 0) return;
+
+      const currentCoins = Number(game?.data?.coins) || 0;
+      if (currentCoins < price) return;
+
+      const itemName =
+        card.querySelector('.dex-name, .shop-name, h3, strong')?.textContent?.trim() ||
+        'este artículo';
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      pendingTarget = btn || card;
+      msgEl.textContent = `¿Comprar ${itemName} por ${price} 💰?`;
+      balanceEl.textContent = `Saldo: ${currentCoins} 💰 → Te quedarán ${currentCoins - price} 💰`;
+      confirmModal.classList.remove('hidden-block');
+    },
+    true
+  );
+})();
