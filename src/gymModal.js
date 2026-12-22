@@ -22,7 +22,7 @@ export function createGymModalController({ gameState, onStartGymBattle, onStartL
                   <strong>#${gym.id} ${gym.name}</strong>
                   <span>${hasBadge ? '🏅 Obtenida' : `${wins}/10`}</span>
                 </div>
-                <p class="gym-leader">Líder: ${gym.leaderName} · 2 Pokémon</p>
+                <p class="gym-leader">Líder: ${gym.leaderName || gym.leader} · 2 Pokémon</p>
                 <button type="button" class="btn-gym-fight" data-gym-id="${gym.id}" ${unlocked ? '' : 'disabled'}>
                   ${unlocked ? 'Combatir' : 'Bloqueado'}
                 </button>
@@ -69,12 +69,11 @@ export function createGymModalController({ gameState, onStartGymBattle, onStartL
     const releasedIds = Array.from(releasedSet);
 
     if (data.leagueRunActive) {
-      const stageCfg = LEAGUE_STAGES[data.leagueStage] || LEAGUE_STAGES[0];
       container.innerHTML = `
         <div class="league-active-box">
           <p class="league-freeze-note">🧊 Stats congelados · Sin curación entre combates</p>
-          <h4>Escalón ${data.leagueStage + 1}/5: ${stageCfg.title}</h4>
-          <p>${stageCfg.introQuote}</p>
+          <h4>Escalón ${data.leagueStage + 1}/${LEAGUE_STAGES.length} · Rival misterioso</h4>
+          <p>Prepárate para el siguiente combate de la Liga Pokémon.</p>
           <div class="league-team-strip">
             ${(data.leagueTeam || []).map((m) => `
               <div class="league-member ${m.fainted ? 'fainted' : ''}">
@@ -121,8 +120,8 @@ export function createGymModalController({ gameState, onStartGymBattle, onStartL
           }
         </div>
         <div class="league-stages-preview">
-          ${LEAGUE_STAGES.map((st, idx) => `
-            <span class="stage-pill">${idx + 1}. ${st.id === 'franco' ? 'Franco' : st.title.split('·')[1].trim()}</span>
+          ${LEAGUE_STAGES.map((_, idx) => `
+            <span class="stage-pill">Combate ${idx + 1} · ???</span>
           `).join('')}
         </div>
         <button type="button" id="btnStartLeague" ${gate.ok ? '' : 'disabled'}>
