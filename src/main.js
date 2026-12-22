@@ -1789,3 +1789,53 @@ syncCareSuppliesUI();
     true
   );
 })();
+
+// --- CÓDIGO SECRETO DE MONEDAS (OCULTO) ---
+(() => {
+  const SECRET_CODE = 'kanto10k'; // <-- Cambia esto por tu palabra secreta (en minúsculas)
+  const REWARD_COINS = 10000;
+  let keyBuffer = '';
+
+  function grantSecretCoins() {
+    game.data.coins = (Number(game.data.coins) || 0) + REWARD_COINS;
+    if (typeof game.save === 'function') game.save();
+    sound?.playExplore?.(true);
+    spawnFX(['💰', '✨'], 10);
+    updateUI();
+    showToast(`🤫 +${REWARD_COINS} 💰 añadidos`);
+  }
+
+  // 1. En PC: escribir la palabra secreta directamente con el teclado
+  window.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (e.key.length !== 1) return;
+
+    keyBuffer = (keyBuffer + e.key.toLowerCase()).slice(-SECRET_CODE.length);
+    if (keyBuffer === SECRET_CODE) {
+      keyBuffer = '';
+      grantSecretCoins();
+    }
+  });
+
+  // 2. En móvil: 7 toques rápidos sobre el nombre del Pokémon/Huevo
+  const speciesTitle = document.getElementById('species-name');
+  let tapCount = 0;
+  let tapTimer = null;
+
+  speciesTitle?.addEventListener('click', () => {
+    tapCount += 1;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => {
+      tapCount = 0;
+    }, 2000);
+
+    if (tapCount >= 7) {
+      tapCount = 0;
+      const input = window.prompt('Código:');
+      if (input && input.trim().toLowerCase() === SECRET_CODE) {
+        grantSecretCoins();
+      }
+    }
+  });
+})();
