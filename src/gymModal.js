@@ -1,3 +1,4 @@
+import { SPECIES } from './species.js';
 import { GYMS } from './gyms.js';
 import { LEAGUE_STAGES, LEAGUE_TEAM_SIZE, validateLeagueRoster } from './league.js';
 
@@ -71,13 +72,13 @@ export function createGymModalController({ gameState, onStartGymBattle, onStartL
     if (data.leagueRunActive) {
       container.innerHTML = `
         <div class="league-active-box">
-          <p class="league-freeze-note">🧊 Stats congelados · Sin curación entre combates</p>
+          <p class="league-freeze-note">🧊 Stats congelados · +15% PS a vivos tras cada combate</p>
           <h4>Escalón ${data.leagueStage + 1}/${LEAGUE_STAGES.length} · Rival misterioso</h4>
           <p>Prepárate para el siguiente combate de la Liga Pokémon.</p>
           <div class="league-team-strip">
             ${(data.leagueTeam || []).map((m) => `
               <div class="league-member ${m.fainted ? 'fainted' : ''}">
-                <span>${m.speciesId}</span>
+                <span>${SPECIES[m.speciesId]?.name || m.speciesId}</span>
                 <small>PS ${m.hp}/${m.maxHp}</small>
               </div>
             `).join('')}
@@ -105,15 +106,16 @@ export function createGymModalController({ gameState, onStartGymBattle, onStartL
     container.innerHTML = `
       <div class="league-setup">
         <p class="league-gate">${gate.ok ? '✅ Requisitos cumplidos (8/8 medallas)' : gate.msg}</p>
-        <p class="league-hint">Elige <strong>${LEAGUE_TEAM_SIZE} Pokémon distintos ya despedidos</strong> (${selectedRoster.length}/${LEAGUE_TEAM_SIZE}):</p>
+        <p class="league-hint">Elige <strong>${LEAGUE_TEAM_SIZE} Pokémon distintos enviados a la Pokédex</strong> (${selectedRoster.length}/${LEAGUE_TEAM_SIZE}):</p>
         <div class="league-roster-grid">
           ${releasedIds.length === 0
-            ? '<p class="empty-msg">Aún no tienes Pokémon despedidos en tu historial.</p>'
+            ? '<p class="empty-msg">Aún no tienes Pokémon enviados a la Pokédex.</p>'
             : releasedIds.map((id) => {
                 const active = selectedRoster.includes(id);
+                const label = SPECIES[id]?.name || id;
                 return `
                   <button type="button" class="roster-chip ${active ? 'selected' : ''}" data-species-id="${id}">
-                    ${id}
+                    ${label}
                   </button>
                 `;
               }).join('')
