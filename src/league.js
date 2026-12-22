@@ -23,7 +23,7 @@ export const LEAGUE_STAGES = [
     specialty: 'Hielo',
     trainerSprite: '/trainers/lorelei.webp',
     introQuote: '«Mis Pokémon helarán hasta tus estrategias.»',
-    levels: [52, 54],
+    levels: [46, 48],
     team: ['jynx', 'lapras'],
   },
   {
@@ -33,7 +33,7 @@ export const LEAGUE_STAGES = [
     specialty: 'Lucha',
     trainerSprite: '/trainers/bruno.webp',
     introQuote: '«¡La disciplina física supera cualquier límite!»',
-    levels: [54, 56],
+    levels: [48, 50],
     team: ['machamp', 'hitmonchan'],
   },
   {
@@ -43,7 +43,7 @@ export const LEAGUE_STAGES = [
     specialty: 'Fantasma',
     trainerSprite: '/trainers/agatha.webp',
     introQuote: '«Las sombras nunca perdonan un descuido.»',
-    levels: [56, 58],
+    levels: [50, 52],
     team: ['arbok', 'gengar'],
   },
   {
@@ -53,7 +53,7 @@ export const LEAGUE_STAGES = [
     specialty: 'Dragón',
     trainerSprite: '/trainers/lance.webp',
     introQuote: '«¡Siente la furia de los dragones de Kanto!»',
-    levels: [58, 60],
+    levels: [52, 54],
     team: ['gyarados', 'dragonite'],
   },
   {
@@ -63,7 +63,7 @@ export const LEAGUE_STAGES = [
     specialty: 'Orden / Élite',
     trainerSprite: '/trainers/champion.webp',
     introQuote: '«Todo está atado y bien atado para este combate.»',
-    levels: [62, 65],
+    levels: [55, 58],
     team: ['charizard', 'mewtwo'],
     trophyOnlyInPokedex: true,
   },
