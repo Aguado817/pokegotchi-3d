@@ -97,7 +97,14 @@
           </div>
           <button id="btn-close-gyms" class="glass-btn">✕</button>
         </div>
-        <div id="gyms-list" class="gym-list"></div>
+
+        <div class="gym-modal-tabs" role="tablist">
+          <button type="button" class="gym-tab active" data-tab="gyms">🏟️ Gimnasios</button>
+          <button type="button" class="gym-tab" data-tab="medals">🏅 Medallero</button>
+          <button type="button" class="gym-tab" data-tab="league">🏆 Liga Pokémon</button>
+        </div>
+        <div id="gymModalTabContent"></div>
+        <div id="gyms-list" class="gym-list hidden-block"></div>
       </div>
     </div>
 
