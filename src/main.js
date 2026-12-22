@@ -21,6 +21,7 @@ import {
   createGymEncounter,
   calculateDamage,
 } from './gyms.js';
+import { createGymModalController } from './gymModal.js';
 import { sound } from './sound.js';
 import {
   isCloudConfigured,
@@ -46,6 +47,7 @@ const fxLayer = document.getElementById('fx-layer');
 const toastEl = document.getElementById('status-toast');
 const flashEl = document.getElementById('evo-flash');
 const gymsModal = document.getElementById('gyms-modal');
+const gymModalContent = document.getElementById('gymModalTabContent');
 const battleModal = document.getElementById('battle-modal');
 const shopModal = document.getElementById('shop-modal');
 const dexModal = document.getElementById('pokedex-modal');
@@ -173,47 +175,30 @@ function updateHabitat() {
 
 // --- GIMNASIOS Y COMBATE ESTILO ROJO/AZUL ---
 function renderGyms() {
-  const listEl = document.getElementById('gyms-list');
   const subEl = document.getElementById('gyms-subtitle');
-  if (!listEl) return;
-
   const badges = game.data.badges || [];
   if (subEl) {
     subEl.textContent = `Medallas: ${badges.length}/8 · 9 entrenadores + 1 Líder por gimnasio`;
   }
+  if (gymModalContent) {
+    gymModalController.render(gymModalContent);
+  }
+}
 
-  listEl.innerHTML = GYMS.map((gym) => {
-    const unlocked = game.isGymUnlocked(gym.id);
-    const beaten = badges.includes(gym.id);
-    const wins = game.getGymWins(gym.id);
-    const isLeaderNext = !beaten && wins >= WINS_PER_GYM - 1;
-    const trophyHint = gym.trophyId ? ` · 🏆 ${SPECIES[gym.trophyId].name}` : '';
-    const btnText = !unlocked
-      ? '🔒 Bloqueado'
-      : isLeaderNext
-        ? `⚔️ Retar a ${gym.leader}`
-        : beaten
-          ? '⚔️ Revancha'
-          : `⚔️ Combate (${wins + 1}/10)`;
+const gymModalController = createGymModalController({
+  gameState: game,
+  onNotify: (msg) => showToast(msg),
+  onStartGymBattle: (gymId) => {
+    startGymBattleFlow(gymId, true);
+  },
+  onStartLeagueBattle: (stageIndex, teamSnapshot) => {
+    // Se conecta con la Arena de la Liga en el Paso 4
+    showToast(`🏆 Escalón ${stageIndex + 1}/5 preparado (${teamSnapshot.length} Pokémon). Falta el Paso 4.`);
+  },
+});
 
-    return `
-      <div class="gym-card ${!unlocked ? 'locked' : ''} ${beaten ? 'beaten' : ''}">
-        <div class="gym-info">
-          <div class="gym-title">${gym.badgeEmoji} ${gym.id}. ${gym.name} — ${gym.leader} ${beaten ? '✅' : ''}</div>
-          <div class="gym-sub">
-            ${gym.badgeName} · Nv. ${gym.trainerLevel[0]}-${gym.leaderLevel} · Progreso: ${wins}/10${trophyHint}
-          </div>
-        </div>
-        <button
-          class="glass-btn"
-          data-gym-id="${gym.id}"
-          ${!unlocked ? 'disabled' : ''}
-        >
-          ${btnText}
-        </button>
-      </div>
-    `;
-  }).join('');
+if (gymsModal && gymModalContent) {
+  gymModalController.bindTabs(gymsModal, gymModalContent);
 }
 
 function updateBattleHUD() {
@@ -287,11 +272,13 @@ function wait(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function startGymBattleFlow(gymId) {
-  const startRes = game.startGymBattle(gymId);
-  if (!startRes.ok) {
-    showToast(startRes.msg);
-    return;
+function startGymBattleFlow(gymId, alreadyStarted = false) {
+  if (!alreadyStarted) {
+    const startRes = game.startGymBattle(gymId);
+    if (!startRes.ok) {
+      showToast(startRes.msg);
+      return;
+    }
   }
 
   const wins = game.getGymWins(gymId);
@@ -1100,16 +1087,9 @@ document.getElementById('btn-gyms')?.addEventListener('click', () => {
   }
 });
 
-
 document.getElementById('btn-close-gyms')?.addEventListener('click', () => closeModal(gymsModal));
 gymsModal?.addEventListener('click', (e) => {
   if (e.target === gymsModal) closeModal(gymsModal);
-});
-
-document.getElementById('gyms-list')?.addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-gym-id]');
-  if (!btn || btn.disabled) return;
-  startGymBattleFlow(Number(btn.dataset.gymId));
 });
 
 document.getElementById('battle-moves')?.addEventListener('click', (e) => {
@@ -1347,7 +1327,7 @@ function checkVitalStatus() {
       `💀 ${deathEvent.speciesName} ha muerto por falta de cuidados... Ha aparecido un nuevo Huevo Misterioso`,
       6000
     );
-    render();
+    updateUI();
     return;
   }
 
