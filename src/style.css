@@ -1135,3 +1135,92 @@ body.habitat-space #bg-layer {
     margin-bottom: clamp(130px, 18vh, 200px);
   }
 }
+
+/* --- ANIMACIÓN ENTRENADOR + POKÉ BALL --- */
+.battle-stage {
+  position: relative;
+  overflow: hidden;
+}
+
+.battle-sprite-enemy.trainer-exit {
+  animation: trainerSlideOut 0.45s ease-in forwards;
+}
+
+.battle-sprite-enemy.pokemon-pop-in {
+  animation: pokemonPopIn 0.45s cubic-bezier(0.22, 1.25, 0.36, 1) forwards;
+}
+
+.pokeball-throw {
+  position: absolute;
+  top: 42%;
+  right: 12%;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid #111827;
+  background: linear-gradient(180deg, #ef4444 0 46%, #111827 46% 54%, #f8fafc 54% 100%);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  z-index: 20;
+  pointer-events: none;
+  animation: pokeballArc 0.65s cubic-bezier(0.2, 0.8, 0.4, 1) forwards;
+}
+
+.pokeball-throw::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f8fafc;
+  border: 2.5px solid #111827;
+  transform: translate(-50%, -50%);
+}
+
+.pokeball-flash {
+  position: absolute;
+  top: 26%;
+  right: 16%;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, rgba(254, 240, 138, 0.85) 45%, rgba(239, 68, 68, 0) 75%);
+  z-index: 21;
+  pointer-events: none;
+  animation: pokeballBurst 0.42s ease-out forwards;
+}
+
+@keyframes trainerSlideOut {
+  0% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(48px); opacity: 0; }
+}
+
+@keyframes pokeballArc {
+  0% {
+    transform: translate(45px, 28px) scale(0.75) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  55% {
+    transform: translate(-18px, -48px) scale(1.08) rotate(-360deg);
+  }
+  100% {
+    transform: translate(-34px, -12px) scale(0.9) rotate(-720deg);
+    opacity: 1;
+  }
+}
+
+@keyframes pokeballBurst {
+  0% { transform: scale(0.2); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.95; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+@keyframes pokemonPopIn {
+  0% { transform: scale(0.2); filter: brightness(3); opacity: 0; }
+  65% { transform: scale(1.08); filter: brightness(1.3); opacity: 1; }
+  100% { transform: scale(1); filter: brightness(1); opacity: 1; }
+}
