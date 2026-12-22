@@ -21,6 +21,12 @@ import {
   createGymEncounter,
   calculateDamage,
 } from './gyms.js';
+import {
+  getGymParty,
+  getLeagueStageConfig,
+  buildLeagueEnemyParty,
+  computeLeagueRewardPack,
+} from './league.js';
 import { createGymModalController } from './gymModal.js';
 import { sound } from './sound.js';
 import {
@@ -30,6 +36,17 @@ import {
   signInWithEmail,
   signOut,
 } from './cloudSave.js';
+
+const GYM_TRAINER_SPRITES = {
+  1: '/trainers/brock.webp',
+  2: '/trainers/misty.webp',
+  3: '/trainers/surge.webp',
+  4: '/trainers/erika.webp',
+  5: '/trainers/koga.webp',
+  6: '/trainers/sabrina.webp',
+  7: '/trainers/blaine.webp',
+  8: '/trainers/giovanni.webp',
+};
 
 const game = new GameState();
 const TIME_MODES = ['day', 'sunset', 'night'];
@@ -173,12 +190,12 @@ function updateHabitat() {
   document.body.classList.add(`habitat-${active}`);
 }
 
-// --- GIMNASIOS Y COMBATE ESTILO ROJO/AZUL ---
+// --- GIMNASIOS, LIGA Y ARENA DE COMBATE ---
 function renderGyms() {
   const subEl = document.getElementById('gyms-subtitle');
   const badges = game.data.badges || [];
   if (subEl) {
-    subEl.textContent = `Medallas: ${badges.length}/8 · 9 entrenadores + 1 Líder por gimnasio`;
+    subEl.textContent = `Medallas: ${badges.length}/8 · Liga ganada: ${game.data.leagueWins || 0} veces`;
   }
   if (gymModalContent) {
     gymModalController.render(gymModalContent);
@@ -192,13 +209,35 @@ const gymModalController = createGymModalController({
     startGymBattleFlow(gymId, true);
   },
   onStartLeagueBattle: (stageIndex, teamSnapshot) => {
-    // Se conecta con la Arena de la Liga en el Paso 4
-    showToast(`🏆 Escalón ${stageIndex + 1}/5 preparado (${teamSnapshot.length} Pokémon). Falta el Paso 4.`);
+    startLeagueBattleFlow(stageIndex, teamSnapshot);
   },
 });
 
 if (gymsModal && gymModalContent) {
   gymModalController.bindTabs(gymsModal, gymModalContent);
+}
+
+function setBattleSprites(playerSpeciesId, enemySpeciesId) {
+  const pSp = SPECIES[playerSpeciesId];
+  const eSp = SPECIES[enemySpeciesId];
+
+  const pImg = document.getElementById('battle-player-sprite');
+  if (pImg && pSp) {
+    pImg.src = getBackSpriteUrl(pSp.dexId);
+    pImg.onerror = () => {
+      pImg.onerror = null;
+      pImg.src = getFallbackSpriteUrl(pSp.dexId);
+    };
+  }
+
+  const eImg = document.getElementById('battle-enemy-sprite');
+  if (eImg && eSp) {
+    eImg.src = getSpriteUrl(eSp.dexId);
+    eImg.onerror = () => {
+      eImg.onerror = null;
+      eImg.src = getFallbackSpriteUrl(eSp.dexId);
+    };
+  }
 }
 
 function updateBattleHUD() {
@@ -207,9 +246,18 @@ function updateBattleHUD() {
   const pSp = SPECIES[player.speciesId];
   const eSp = SPECIES[enemy.speciesId];
 
-  document.getElementById('battle-player-name').textContent = pSp.name;
+  const pPartyTag =
+    activeBattle.mode === 'league'
+      ? ` (${activeBattle.playerIdx + 1}/${activeBattle.playerParty.length})`
+      : '';
+  const ePartyTag =
+    activeBattle.enemyParty && activeBattle.enemyParty.length > 1
+      ? ` (${activeBattle.enemyIdx + 1}/${activeBattle.enemyParty.length})`
+      : '';
+
+  document.getElementById('battle-player-name').textContent = `${pSp.name}${pPartyTag}`;
   document.getElementById('battle-player-lvl').textContent = `Nv. ${player.level}`;
-  document.getElementById('battle-enemy-name').textContent = eSp.name;
+  document.getElementById('battle-enemy-name').textContent = `${eSp.name}${ePartyTag}`;
   document.getElementById('battle-enemy-lvl').textContent = `Nv. ${enemy.level}`;
 
   const pPct = Math.max(0, Math.round((player.hp / player.maxHp) * 100));
@@ -252,7 +300,13 @@ function renderBattleMoves() {
   const runBtn = document.getElementById('btn-battle-run');
   if (potionBtn) potionBtn.disabled = disabled || activeBattle.player.hp >= activeBattle.player.maxHp;
   if (runBtn) runBtn.disabled = activeBattle.busy;
-  if (runBtn) runBtn.textContent = activeBattle.finished ? '✕ Cerrar' : '🏃 Huir';
+  if (runBtn) {
+    if (activeBattle.finished) {
+      runBtn.textContent = '✕ Cerrar';
+    } else {
+      runBtn.textContent = activeBattle.mode === 'league' ? '🏳️ Abandonar Liga' : '🏃 Huir';
+    }
+  }
 }
 
 function setBattleLog(text) {
@@ -272,7 +326,52 @@ function wait(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function startGymBattleFlow(gymId, alreadyStarted = false) {
+function buildLeagueSnapshotFromBattle() {
+  if (!activeBattle || activeBattle.mode !== 'league') return [];
+  return activeBattle.playerParty.map((f) => ({
+    speciesId: f.speciesId,
+    level: f.level,
+    maxHp: f.maxHp,
+    hp: Math.max(0, f.hp),
+    fainted: f.hp <= 0,
+  }));
+}
+
+async function playTrainerIntro({ trainerSprite, trainerTitle, introQuote, enemySpeciesId, enemyLevel }) {
+  const eImg = document.getElementById('battle-enemy-sprite');
+  const eSp = SPECIES[enemySpeciesId];
+
+  if (trainerSprite && eImg) {
+    const loaded = await new Promise((resolve) => {
+      const probe = new Image();
+      probe.onload = () => resolve(true);
+      probe.onerror = () => resolve(false);
+      probe.src = trainerSprite;
+    });
+
+    if (loaded) {
+      eImg.src = trainerSprite;
+      setBattleLog(introQuote ? `${trainerTitle}: ${introQuote}` : `¡${trainerTitle} te desafía!`);
+      await wait(1250);
+      setBattleLog(`🔴 ¡${trainerTitle} lanza una Poké Ball!`);
+      sound.playPet(false);
+      await wait(550);
+    }
+  }
+
+  if (eImg && eSp) {
+    eImg.src = getSpriteUrl(eSp.dexId);
+    eImg.onerror = () => {
+      eImg.onerror = null;
+      eImg.src = getFallbackSpriteUrl(eSp.dexId);
+    };
+  }
+  flashBattleHit('battle-enemy-sprite');
+  setBattleLog(`¡${trainerTitle} envía a ${eSp.name} (Nv. ${enemyLevel})!`);
+  await wait(700);
+}
+
+async function startGymBattleFlow(gymId, alreadyStarted = false) {
   if (!alreadyStarted) {
     const startRes = game.startGymBattle(gymId);
     if (!startRes.ok) {
@@ -296,41 +395,118 @@ function startGymBattleFlow(gymId, alreadyStarted = false) {
     isEnemy: false,
   });
 
+  const enemyParty = encounter.isLeader
+    ? getGymParty(gymId, encounter.enemy.speciesId, encounter.gym.leaderLevel)
+    : [encounter.enemy];
+
   activeBattle = {
+    mode: 'gym',
     ...encounter,
     player,
-    busy: false,
+    playerParty: [player],
+    playerIdx: 0,
+    enemyParty,
+    enemyIdx: 0,
+    enemy: enemyParty[0],
+    busy: true,
     finished: false,
   };
-
-  const pSp = SPECIES[player.speciesId];
-  const eSp = SPECIES[encounter.enemy.speciesId];
 
   document.getElementById('battle-title').textContent = `${encounter.gym.badgeEmoji} ${encounter.gym.name}`;
   document.getElementById('battle-subtitle').textContent = encounter.isLeader
     ? `¡Combate por la ${encounter.gym.badgeName} contra ${encounter.trainerTitle}!`
     : `${encounter.trainerTitle} · Combate ${Math.min(9, wins + 1)}/10`;
 
-  const pImg = document.getElementById('battle-player-sprite');
-  pImg.src = getBackSpriteUrl(pSp.dexId);
-  pImg.onerror = () => {
-    pImg.onerror = null;
-    pImg.src = getFallbackSpriteUrl(pSp.dexId);
-  };
-
-  const eImg = document.getElementById('battle-enemy-sprite');
-  eImg.src = getSpriteUrl(eSp.dexId);
-  eImg.onerror = () => {
-    eImg.onerror = null;
-    eImg.src = getFallbackSpriteUrl(eSp.dexId);
-  };
-
+  setBattleSprites(player.speciesId, activeBattle.enemy.speciesId);
   closeModal(gymsModal);
   updateUI();
   updateBattleHUD();
   renderBattleMoves();
-  setBattleLog(`¡${encounter.trainerTitle} envía a ${eSp.name} (Nv. ${encounter.enemy.level})! ¿Qué hará ${pSp.name}?`);
   openModal(battleModal);
+
+  if (encounter.isLeader) {
+    await playTrainerIntro({
+      trainerSprite: GYM_TRAINER_SPRITES[gymId],
+      trainerTitle: encounter.trainerTitle,
+      introQuote: `«¡Demuéstrame si mereces la ${encounter.gym.badgeName}!»`,
+      enemySpeciesId: activeBattle.enemy.speciesId,
+      enemyLevel: activeBattle.enemy.level,
+    });
+  }
+
+  if (!activeBattle) return;
+  activeBattle.busy = false;
+  setBattleLog(`¿Qué hará ${SPECIES[player.speciesId].name}?`);
+  renderBattleMoves();
+}
+
+async function startLeagueBattleFlow(stageIndex, teamSnapshot) {
+  const stageCfg = getLeagueStageConfig(stageIndex);
+  if (!stageCfg) return;
+
+  const enemyParty = buildLeagueEnemyParty(stageIndex);
+  if (enemyParty.length === 0) return;
+
+  const sourceTeam = Array.isArray(teamSnapshot) && teamSnapshot.length > 0
+    ? teamSnapshot
+    : game.data.leagueTeam || [];
+
+  const playerParty = sourceTeam.map((member) => {
+    const fighter = computeFighterStats({
+      speciesId: member.speciesId,
+      level: Math.max(50, Number(member.level) || 50),
+      isEnemy: false,
+    });
+    const ratio = member.maxHp > 0 ? Math.max(0, Math.min(1, member.hp / member.maxHp)) : 1;
+    fighter.hp = member.fainted ? 0 : Math.max(0, Math.round(fighter.maxHp * ratio));
+    return fighter;
+  });
+
+  const firstAliveIdx = playerParty.findIndex((f) => f.hp > 0);
+  if (firstAliveIdx === -1) {
+    game.failOrAbandonLeague('defeat');
+    showToast('💫 Todo tu equipo está debilitado. La Liga se reinicia.');
+    renderGyms();
+    return;
+  }
+
+  activeBattle = {
+    mode: 'league',
+    stageIndex,
+    stageCfg,
+    trainerTitle: stageCfg.title,
+    playerParty,
+    playerIdx: firstAliveIdx,
+    player: playerParty[firstAliveIdx],
+    enemyParty,
+    enemyIdx: 0,
+    enemy: enemyParty[0],
+    busy: true,
+    finished: false,
+  };
+
+  document.getElementById('battle-title').textContent = `🏆 Liga Pokémon (${stageIndex + 1}/5)`;
+  document.getElementById('battle-subtitle').textContent = `${stageCfg.title} · Especialidad: ${stageCfg.specialty}`;
+
+  setBattleSprites(activeBattle.player.speciesId, activeBattle.enemy.speciesId);
+  closeModal(gymsModal);
+  updateUI();
+  updateBattleHUD();
+  renderBattleMoves();
+  openModal(battleModal);
+
+  await playTrainerIntro({
+    trainerSprite: stageCfg.trainerSprite,
+    trainerTitle: stageCfg.title,
+    introQuote: stageCfg.introQuote,
+    enemySpeciesId: activeBattle.enemy.speciesId,
+    enemyLevel: activeBattle.enemy.level,
+  });
+
+  if (!activeBattle) return;
+  activeBattle.busy = false;
+  setBattleLog(`¿Qué hará ${SPECIES[activeBattle.player.speciesId].name}?`);
+  renderBattleMoves();
 }
 
 async function executeAttack(attacker, defender, move, isPlayerAttacking) {
@@ -368,10 +544,79 @@ async function executeAttack(attacker, defender, move, isPlayerAttacking) {
   return defender.hp <= 0;
 }
 
+async function handleEnemyKO() {
+  const nextEnemyIdx = activeBattle.enemyIdx + 1;
+  if (nextEnemyIdx < activeBattle.enemyParty.length) {
+    activeBattle.enemyIdx = nextEnemyIdx;
+    activeBattle.enemy = activeBattle.enemyParty[nextEnemyIdx];
+    const nextSp = SPECIES[activeBattle.enemy.speciesId];
+    setBattleSprites(activeBattle.player.speciesId, activeBattle.enemy.speciesId);
+    updateBattleHUD();
+    flashBattleHit('battle-enemy-sprite');
+    setBattleLog(`🔴 ¡${activeBattle.trainerTitle} saca a ${nextSp.name} (Nv. ${activeBattle.enemy.level})!`);
+    await wait(1000);
+    return false;
+  }
+  return true;
+}
+
+async function handlePlayerKO() {
+  if (activeBattle.mode === 'league') {
+    game.syncLeagueTeamSnapshot(buildLeagueSnapshotFromBattle());
+    const nextIdx = activeBattle.playerParty.findIndex((f, idx) => idx !== activeBattle.playerIdx && f.hp > 0);
+    if (nextIdx !== -1) {
+      activeBattle.playerIdx = nextIdx;
+      activeBattle.player = activeBattle.playerParty[nextIdx];
+      const nextSp = SPECIES[activeBattle.player.speciesId];
+      setBattleSprites(activeBattle.player.speciesId, activeBattle.enemy.speciesId);
+      updateBattleHUD();
+      setBattleLog(`🔄 ¡Adelante, ${nextSp.name}!`);
+      await wait(900);
+      return false;
+    }
+  }
+  return true;
+}
+
 async function finishBattle(playerWon) {
   if (!activeBattle) return;
   activeBattle.finished = true;
   activeBattle.busy = false;
+
+  if (activeBattle.mode === 'league') {
+    if (playerWon) {
+      sound.playEvolution();
+      const snapshot = buildLeagueSnapshotFromBattle();
+      const res = game.advanceLeagueStage(snapshot, computeLeagueRewardPack);
+
+      if (res?.completed) {
+        const rotTxt = res.pack?.rotatingReward
+          ? ` · +${res.pack.rotatingReward.amount} ${
+              res.pack.rotatingReward.type === 'evolution_stones' ? 'Piedras Evolutivas' : 'Caramelos Raros'
+            }`
+          : '';
+        const firstTxt = res.pack?.firstTimeUnlocks ? ' · 👑 Título de Campeón desbloqueado!' : '';
+        const msg = `🏆 ¡HAS CONQUISTADO LA LIGA POKÉMON! (Victorias: ${res.leagueWins}) +${res.pack?.exp || 0} EXP · +${res.pack?.berries || 0} Bayas${firstTxt}${rotTxt}`;
+        setBattleLog(msg);
+        showToast(msg);
+      } else {
+        const nextStage = (res?.nextStage ?? activeBattle.stageIndex + 1) + 1;
+        const msg = `🏆 ¡Victoria contra ${activeBattle.trainerTitle}! Avanzas al escalón ${nextStage}/5 (sin curación). Cierra para continuar desde la Liga.`;
+        setBattleLog(msg);
+        showToast(msg);
+      }
+    } else {
+      game.failOrAbandonLeague('defeat');
+      const msg = '💫 Todo tu equipo ha caído. La Liga vuelve al escalón 1 y los stats se descongelan.';
+      setBattleLog(msg);
+      showToast(msg);
+    }
+
+    updateUI();
+    renderGyms();
+    renderBattleMoves();
+    return;
+  }
 
   if (playerWon) {
     sound.playEvolution();
@@ -396,6 +641,7 @@ async function finishBattle(playerWon) {
   }
 
   updateUI();
+  renderGyms();
   renderBattleMoves();
 }
 
@@ -415,25 +661,43 @@ async function handlePlayerMove(moveIdx) {
   if (playerFirst) {
     const enemyKO = await executeAttack(activeBattle.player, activeBattle.enemy, move, true);
     if (enemyKO) {
-      await finishBattle(true);
-      return;
-    }
-    const playerKO = await executeAttack(activeBattle.enemy, activeBattle.player, enemyMove, false);
-    if (playerKO) {
-      await finishBattle(false);
-      return;
+      const allEnemyDown = await handleEnemyKO();
+      if (allEnemyDown) {
+        await finishBattle(true);
+        return;
+      }
+    } else {
+      const playerKO = await executeAttack(activeBattle.enemy, activeBattle.player, enemyMove, false);
+      if (playerKO) {
+        const allPlayerDown = await handlePlayerKO();
+        if (allPlayerDown) {
+          await finishBattle(false);
+          return;
+        }
+      }
     }
   } else {
     const playerKO = await executeAttack(activeBattle.enemy, activeBattle.player, enemyMove, false);
     if (playerKO) {
-      await finishBattle(false);
-      return;
+      const allPlayerDown = await handlePlayerKO();
+      if (allPlayerDown) {
+        await finishBattle(false);
+        return;
+      }
+    } else {
+      const enemyKO = await executeAttack(activeBattle.player, activeBattle.enemy, move, true);
+      if (enemyKO) {
+        const allEnemyDown = await handleEnemyKO();
+        if (allEnemyDown) {
+          await finishBattle(true);
+          return;
+        }
+      }
     }
-    const enemyKO = await executeAttack(activeBattle.player, activeBattle.enemy, move, true);
-    if (enemyKO) {
-      await finishBattle(true);
-      return;
-    }
+  }
+
+  if (activeBattle.mode === 'league') {
+    game.syncLeagueTeamSnapshot(buildLeagueSnapshotFromBattle());
   }
 
   activeBattle.busy = false;
@@ -466,8 +730,15 @@ async function handleBattlePotion() {
   const enemyMove = enemyMoves[Math.floor(Math.random() * enemyMoves.length)] || activeBattle.enemy.moves[0];
   const playerKO = await executeAttack(activeBattle.enemy, activeBattle.player, enemyMove, false);
   if (playerKO) {
-    await finishBattle(false);
-    return;
+    const allPlayerDown = await handlePlayerKO();
+    if (allPlayerDown) {
+      await finishBattle(false);
+      return;
+    }
+  }
+
+  if (activeBattle.mode === 'league') {
+    game.syncLeagueTeamSnapshot(buildLeagueSnapshotFromBattle());
   }
 
   activeBattle.busy = false;
@@ -1103,9 +1374,18 @@ document.getElementById('btn-battle-potion')?.addEventListener('click', handleBa
 document.getElementById('btn-battle-run')?.addEventListener('click', () => {
   if (activeBattle?.busy) return;
   const wasFinished = Boolean(activeBattle?.finished);
+  const wasLeague = activeBattle?.mode === 'league';
   activeBattle = null;
   closeModal(battleModal);
-  if (!wasFinished) showToast('🏃 Escapaste del combate');
+
+  if (wasLeague && !wasFinished) {
+    game.failOrAbandonLeague('abandon');
+    updateUI();
+    renderGyms();
+    showToast('🏳️ Has abandonado la Liga. El escalón vuelve a 0 y los stats se descongelan.');
+  } else if (!wasFinished) {
+    showToast('🏃 Escapaste del combate');
+  }
 });
 
 // --- TIENDA ---
