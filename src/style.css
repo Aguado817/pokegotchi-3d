@@ -1335,3 +1335,24 @@ body.habitat-space #bg-layer {
   cursor: not-allowed;
   box-shadow: none;
 }
+
+/* --- RESALTE DE POKÉMON SELECCIONADOS EN LA LIGA --- */
+#gymModalTabContent button.selected,
+#gymModalTabContent button.active,
+#gymModalTabContent button[aria-pressed="true"],
+#gymModalTabContent button[data-selected="true"],
+#gymModalTabContent .selected,
+#gymModalTabContent .league-pick.selected {
+  background: linear-gradient(135deg, #16a34a, #22c55e) !important;
+  border: 2px solid #bbf7d0 !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.55) !important;
+  transform: scale(1.02);
+}
+
+#gymModalTabContent button.selected::before,
+#gymModalTabContent button[aria-pressed="true"]::before,
+#gymModalTabContent button[data-selected="true"]::before {
+  content: '✓ ';
+  font-weight: 800;
+}
