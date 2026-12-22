@@ -1360,14 +1360,14 @@ export class GameState {
     const releasedSet = this.getReleasedSpeciesSet();
     const unique = new Set(selectedSpeciesIds || []);
     if (unique.size !== 3) {
-      return { ok: false, msg: 'Debes elegir 3 Pokémon distintos ya despedidos.' };
+      return { ok: false, msg: 'Debes elegir 3 Pokémon distintos enviados a la Pokédex.' };
     }
     for (const speciesId of unique) {
       if (!SPECIES[speciesId]) {
         return { ok: false, msg: `Especie no válida: ${speciesId}` };
       }
       if (!releasedSet.has(speciesId)) {
-        return { ok: false, msg: `Solo puedes usar Pokémon ya despedidos (${SPECIES[speciesId].name}).` };
+        return { ok: false, msg: `Solo puedes usar Pokémon ya enviados a la Pokédex (${SPECIES[speciesId].name}).` };
       }
     }
 
