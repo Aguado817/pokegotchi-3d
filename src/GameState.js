@@ -1135,4 +1135,365 @@ export class GameState {
       this.data.soaps = this.getSoapCount() + qty;
       this.save();
       return {
-        ok
+        ok: true,
+        item,
+        msg: `🫧 ¡Compraste ${qty} Jabones! (Tienes x${this.data.soaps})`,
+      };
+    }
+
+    // Inciensos elementales (aplican al próximo huevo)
+    if (item.incenseType) {
+      if (this.data.activeIncense === item.incenseType) {
+        return { ok: false, msg: `${item.emoji} Ya tienes activo el ${item.name} para tu próximo huevo` };
+      }
+      this.data.coins -= item.price;
+      this.data.activeIncense = item.incenseType;
+      this.save();
+      return {
+        ok: true,
+        item,
+        msg: `${item.emoji} ¡${item.name} activado! Tu próximo huevo será de ese tipo`,
+      };
+    }
+
+    if (this.data.isEgg) {
+      return { ok: false, msg: '🥚 Espera a que eclosione el huevo para usar esto' };
+    }
+
+    if (item.id === 'golden_berry') {
+      if (this.data.leagueRunActive) return { ok: false, msg: this.getLeagueFrozenMessage() };
+      if (this.data.isSleeping) {
+        return { ok: false, msg: '💤 Despiértalo primero para darle la Baya Dorada' };
+      }
+      if (Math.round(this.data.hunger) >= 100 && Math.round(this.data.friendship) >= 100) {
+        return { ok: false, msg: '🌟 Ya tiene el Hambre y la Amistad al 100%' };
+      }
+      this.data.coins -= item.price;
+      this.data.hunger = 100;
+      this.data.friendship = 100;
+      this.save();
+      return { ok: true, item, msg: '🌟 ¡Baya Dorada usada! Hambre y Amistad al 100%' };
+    }
+
+    if (item.id === 'energy_potion') {
+      if (this.data.leagueRunActive) return { ok: false, msg: this.getLeagueFrozenMessage() };
+      if (this.data.isSleeping) {
+        return { ok: false, msg: '💤 Despiértalo primero para usar la Poción' };
+      }
+      if (Math.round(this.data.energy) >= 100) {
+        return { ok: false, msg: '⚡ Ya tiene la Energía al 100%' };
+      }
+      this.data.coins -= item.price;
+      this.data.energy = 100;
+      this.save();
+      return { ok: true, item, msg: '⚡ ¡Poción usada! Energía restaurada al 100%' };
+    }
+
+    if (item.id === 'rare_candy') {
+      if (this.data.leagueRunActive) return { ok: false, msg: this.getLeagueFrozenMessage() };
+      if (this.data.level >= MAX_LEVEL) {
+        return { ok: false, msg: `🍬 Ya está al nivel máximo (Nv. ${MAX_LEVEL})` };
+      }
+      this.data.coins -= item.price;
+      this.data.level = Math.min(MAX_LEVEL, this.data.level + 1);
+      if (this.data.level >= MAX_LEVEL) {
+        this.data.exp = 0;
+      } else {
+        const needed = this.getExpForNextLevel(this.data.level);
+        if (this.data.exp >= needed) this.data.exp = needed - 1;
+      }
+      this.save();
+      return {
+        ok: true,
+        item,
+        leveledUp: true,
+        newLevel: this.data.level,
+        msg: `🍬 ¡Caramelo Raro usado! Subió a Nv. ${this.data.level}`,
+      };
+    }
+
+    return { ok: false, msg: 'No se pudo usar el objeto' };
+  }
+
+  buyStone(stoneId) {
+    this.applyElapsedTime();
+    const stone = STONES[stoneId];
+    if (!stone) return { ok: false, msg: 'Piedra no encontrada' };
+
+    if ((this.data.coins || 0) < STONE_PRICE) {
+      return { ok: false, msg: `💰 Necesitas ${STONE_PRICE} Pokécuartos` };
+    }
+
+    this.data.coins -= STONE_PRICE;
+    this.data.stones[stone.id] = (this.data.stones[stone.id] || 0) + 1;
+    this.save();
+    return {
+      ok: true,
+      stone,
+      msg: `${stone.emoji} ¡Compraste una ${stone.name}! (Tienes x${this.data.stones[stone.id]})`,
+    };
+  }
+
+  buyOrEquipHabitat(habitatId) {
+    this.applyElapsedTime();
+    const hab = HABITATS[habitatId];
+    if (!hab) return { ok: false, msg: 'Hábitat no encontrado' };
+
+    const isUnlocked = this.data.unlockedHabitats.includes(hab.id);
+    if (isUnlocked) {
+      this.data.activeHabitat = hab.id;
+      this.save();
+      return {
+        ok: true,
+        habitat: hab,
+        equippedOnly: true,
+        msg: `${hab.emoji} Hábitat cambiado a ${hab.name}`,
+      };
+    }
+
+    if ((this.data.coins || 0) < hab.price) {
+      return { ok: false, msg: `💰 Necesitas ${hab.price} Pokécuartos para ${hab.name}` };
+    }
+
+    this.data.coins -= hab.price;
+    this.data.unlockedHabitats.push(hab.id);
+    this.data.activeHabitat = hab.id;
+    this.save();
+    return {
+      ok: true,
+      habitat: hab,
+      equippedOnly: false,
+      msg: `${hab.emoji} ¡Desbloqueaste y equipaste ${hab.name}!`,
+    };
+  }
+
+  isGymUnlocked(gymId) {
+    if (gymId <= 1) return true;
+    return (this.data.badges || []).includes(gymId - 1);
+  }
+
+  getGymWins(gymId) {
+    return Math.min(10, Number(this.data.gymProgress?.[gymId]) || 0);
+  }
+
+  canStartGymBattle(gymId) {
+    this.applyElapsedTime();
+    if (this.data.isEgg) return { ok: false, msg: '🥚 El huevo no puede combatir en gimnasios' };
+    if (this.data.isSleeping) return { ok: false, msg: '💤 Despiértalo primero para combatir' };
+    if (!this.isGymUnlocked(gymId)) {
+      return { ok: false, msg: `🔒 Gana primero la medalla del Gimnasio ${gymId - 1}` };
+    }
+    const energyCost = this.getPersonality().id === 'dormilon' ? 10 : 15;
+    if (this.data.energy < energyCost) {
+      return { ok: false, msg: `⚡ Necesita al menos ${energyCost}% de energía para combatir` };
+    }
+    return { ok: true, energyCost };
+  }
+
+  startGymBattle(gymId) {
+    const check = this.canStartGymBattle(gymId);
+    if (!check.ok) return check;
+    this.data.energy = this.clamp(this.data.energy - check.energyCost);
+    this.data.hygiene = this.clamp(this.data.hygiene - 5);
+    this.save();
+    return { ok: true };
+  }
+
+  recordGymVictory(gym, isLeader) {
+    if (!this.data.gymProgress) this.data.gymProgress = {};
+    if (!Array.isArray(this.data.badges)) this.data.badges = [];
+
+    const prevWins = this.getGymWins(gym.id);
+    const nextWins = isLeader ? 10 : Math.min(9, prevWins + 1);
+    this.data.gymProgress[gym.id] = Math.max(prevWins, nextWins);
+
+    let newBadge = false;
+    let bonusCoins = 0;
+    if (isLeader && !this.data.badges.includes(gym.id)) {
+      this.data.badges.push(gym.id);
+      this.data.badges.sort((a, b) => a - b);
+      newBadge = true;
+      bonusCoins = gym.rewardCoins || 0;
+    }
+
+    const baseExp = isLeader ? 220 + gym.id * 35 : 120 + gym.id * 25;
+    const baseCoins = (isLeader ? 80 + gym.id * 20 : 35 + gym.id * 10) + bonusCoins;
+
+    this.data.friendship = this.clamp(this.data.friendship + (isLeader ? 10 : 5));
+    const expRes = this.addExp(baseExp);
+    const coinsGained = this.addCoins(baseCoins);
+    const unlockedTrophies = this.checkTrophyUnlocks();
+
+    this.save();
+    return { expRes, coinsGained, newBadge, unlockedTrophies };
+  }
+
+  recordGymDefeat() {
+    this.data.energy = this.clamp(this.data.energy - 8);
+    this.data.friendship = this.clamp(this.data.friendship - 4);
+    this.save();
+  }
+
+  canEnterLeague() {
+    this.applyElapsedTime();
+    const badges = Array.isArray(this.data.badges) ? this.data.badges : [];
+    if (badges.length < 8) {
+      return { ok: false, msg: `🔒 Necesitas las 8 medallas de Kanto (${badges.length}/8).` };
+    }
+    if (this.data.isEgg) {
+      return { ok: false, msg: '🥚 El huevo no puede entrar en la Liga Pokémon.' };
+    }
+    return { ok: true };
+  }
+
+  getReleasedSpeciesSet() {
+    const released = Array.isArray(this.data.releasedSpecies) && this.data.releasedSpecies.length > 0
+      ? this.data.releasedSpecies
+      : this.data.completedFinals || [];
+    return new Set(released.map(migrateLegacySpeciesId).filter((id) => Boolean(SPECIES[id])));
+  }
+
+  startLeagueRun(selectedSpeciesIds, buildFighterFn) {
+    const gate = this.canEnterLeague();
+    if (!gate.ok) return gate;
+
+    const releasedSet = this.getReleasedSpeciesSet();
+    const unique = new Set(selectedSpeciesIds || []);
+    if (unique.size !== 3) {
+      return { ok: false, msg: 'Debes elegir 3 Pokémon distintos ya despedidos.' };
+    }
+    for (const speciesId of unique) {
+      if (!SPECIES[speciesId]) {
+        return { ok: false, msg: `Especie no válida: ${speciesId}` };
+      }
+      if (!releasedSet.has(speciesId)) {
+        return { ok: false, msg: `Solo puedes usar Pokémon ya despedidos (${SPECIES[speciesId].name}).` };
+      }
+    }
+
+    const teamSnapshot = Array.from(unique).map((speciesId) => {
+      const baseLevel = Math.max(MIN_FAREWELL_LEVEL, Number(this.data.level) || MIN_FAREWELL_LEVEL);
+      const fighter = buildFighterFn ? buildFighterFn(speciesId, baseLevel) : null;
+      const maxHp = Math.max(1, Math.floor(fighter?.maxHp ?? 180));
+      return {
+        speciesId,
+        level: baseLevel,
+        maxHp,
+        hp: maxHp,
+        fainted: false,
+      };
+    });
+
+    this.data.isSleeping = false;
+    this.data.leagueRunActive = true;
+    this.data.leagueStage = 0;
+    this.data.leagueTeam = teamSnapshot;
+    this.save();
+    return { ok: true, team: teamSnapshot };
+  }
+
+  syncLeagueTeamSnapshot(teamSnapshot) {
+    if (!this.data.leagueRunActive) return;
+    this.data.leagueTeam = (teamSnapshot || []).slice(0, 3).map((m) => {
+      const maxHp = Math.max(1, Math.floor(Number(m.maxHp) || 180));
+      const hp = Math.max(0, Math.min(maxHp, Math.floor(Number(m.hp) ?? maxHp)));
+      return {
+        speciesId: m.speciesId,
+        level: Math.max(1, Math.floor(Number(m.level) || MIN_FAREWELL_LEVEL)),
+        maxHp,
+        hp,
+        fainted: Boolean(m.fainted || hp <= 0),
+      };
+    });
+    this.save();
+  }
+
+  advanceLeagueStage(teamSnapshot, rewardCalculatorFn) {
+    if (!this.data.leagueRunActive) return null;
+
+    this.syncLeagueTeamSnapshot(teamSnapshot);
+    const currentStage = Math.max(0, Math.min(4, Number(this.data.leagueStage) || 0));
+
+    // Sin curación automática entre combates de la Liga
+    if (currentStage < 4) {
+      this.data.leagueStage = currentStage + 1;
+      this.save();
+      return { completed: false, nextStage: this.data.leagueStage };
+    }
+
+    // Victoria en el 5.º combate (Franco): suma histórica inalterable
+    const nextWins = (Number(this.data.leagueWins) || 0) + 1;
+    const rotIdx = Number(this.data.leagueRotationIdx) || 0;
+    const pack = rewardCalculatorFn ? rewardCalculatorFn(nextWins, rotIdx) : null;
+
+    this.data.leagueWins = nextWins;
+    this.data.leagueStage = 0;
+    this.data.leagueRunActive = false;
+    this.data.leagueTeam = [];
+
+    if (!this.data.leagueRewards) {
+      this.data.leagueRewards = createEmptyLeagueRewards();
+    }
+
+    if (pack) {
+      this.addExp(pack.exp || 0);
+      this.data.leagueRewards.berries = (this.data.leagueRewards.berries || 0) + (pack.berries || 0);
+      this.data.berries = this.getBerryCount() + (pack.berries || 0);
+      this.data.hygiene = this.clamp((this.data.hygiene || 0) + (pack.hygieneBoost || 0));
+
+      if (pack.firstTimeUnlocks) {
+        this.data.leagueRewards.championTitle = true;
+        const habitats = new Set(this.data.leagueRewards.unlockedHabitats || []);
+        habitats.add(pack.firstTimeUnlocks.exclusiveHabitat);
+        this.data.leagueRewards.unlockedHabitats = Array.from(habitats);
+        const bonusStones = pack.firstTimeUnlocks.evolutionStones || 0;
+        this.data.leagueRewards.evolutionStones =
+          (this.data.leagueRewards.evolutionStones || 0) + bonusStones;
+      }
+
+      if (pack.rotatingReward) {
+        if (pack.rotatingReward.type === 'evolution_stones') {
+          this.data.leagueRewards.evolutionStones =
+            (this.data.leagueRewards.evolutionStones || 0) + pack.rotatingReward.amount;
+        } else if (pack.rotatingReward.type === 'rare_candies') {
+          this.data.leagueRewards.rareCandies =
+            (this.data.leagueRewards.rareCandies || 0) + pack.rotatingReward.amount;
+        }
+        this.data.leagueRotationIdx = pack.nextRotationIdx;
+      }
+    }
+
+    this.save();
+    return { completed: true, leagueWins: this.data.leagueWins, pack };
+  }
+
+  failOrAbandonLeague(reason = 'defeat') {
+    if (!this.data.leagueRunActive) return null;
+    this.data.leagueRunActive = false;
+    this.data.leagueStage = 0;
+    this.data.leagueTeam = [];
+    this.data.energy = this.clamp((this.data.energy || 0) - 8);
+    this.data.friendship = this.clamp((this.data.friendship || 0) - 4);
+    this.save();
+    return { ok: true, reason, leagueWins: this.data.leagueWins };
+  }
+
+  useBattlePotion() {
+    const cost = 50;
+    if ((this.data.coins || 0) < cost) {
+      return { ok: false, msg: `💰 Necesitas ${cost} Pokécuartos para usar una Poción` };
+    }
+    this.data.coins -= cost;
+    this.save();
+    return { ok: true, cost };
+  }
+
+  toggleSleep() {
+    this.applyElapsedTime();
+    if (this.data.leagueRunActive) return this.getLeagueFrozenMessage();
+    if (this.data.isEgg) return '🥚 El huevo ya descansa en su nido';
+    this.data.isSleeping = !this.data.isSleeping;
+    this.save();
+    return this.data.isSleeping ? '🌙 Se ha quedado dormido' : '☀️ ¡Buenos días!';
+  }
+}
