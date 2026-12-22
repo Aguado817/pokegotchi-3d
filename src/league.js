@@ -111,7 +111,7 @@ export function validateLeagueRoster(selectedSpeciesIds, releasedSpeciesSet) {
       return { ok: false, msg: `Especie no válida: ${id}` };
     }
     if (releasedSpeciesSet && !releasedSpeciesSet.has(id)) {
-      return { ok: false, msg: `Solo puedes usar Pokémon ya despedidos (${SPECIES[id].name}).` };
+      return { ok: false, msg: `Solo puedes usar Pokémon ya enviados a la Pokédex (${SPECIES[id].name}).` };
     }
   }
   return { ok: true };
