@@ -623,7 +623,11 @@ async function finishBattle(playerWon) {
   if (activeBattle.mode === 'league') {
     if (playerWon) {
       sound.playEvolution();
-      const snapshot = buildLeagueSnapshotFromBattle();
+      const snapshot = buildLeagueSnapshotFromBattle().map((m) => {
+        if (m.fainted || m.hp <= 0) return m;
+        const heal = Math.round(m.maxHp * 0.15);
+        return { ...m, hp: Math.min(m.maxHp, m.hp + heal) };
+      });
       const res = game.advanceLeagueStage(snapshot, computeLeagueRewardPack);
 
       if (res?.completed) {
@@ -638,7 +642,7 @@ async function finishBattle(playerWon) {
         showToast(msg);
       } else {
         const nextStage = (res?.nextStage ?? activeBattle.stageIndex + 1) + 1;
-        const msg = `🏆 ¡Victoria contra ${activeBattle.trainerTitle}! Avanzas al escalón ${nextStage}/5 (sin curación). Cierra para continuar desde la Liga.`;
+        const msg = `🏆 ¡Victoria contra ${activeBattle.trainerTitle}! Tus Pokémon vivos recuperan un 15% de PS. Avanzas al escalón ${nextStage}/5.`;
         setBattleLog(msg);
         showToast(msg);
       }
