@@ -337,6 +337,27 @@ function buildLeagueSnapshotFromBattle() {
   }));
 }
 
+async function playPokeballReleaseAnimation() {
+  const stage = document.querySelector('.battle-stage');
+  if (!stage) return;
+
+  const ball = document.createElement('div');
+  ball.className = 'pokeball-throw';
+  stage.appendChild(ball);
+  sound.playPet(false);
+  await wait(620);
+
+  ball.remove();
+
+  const flash = document.createElement('div');
+  flash.className = 'pokeball-flash';
+  stage.appendChild(flash);
+  sound.playExplore(true);
+  await wait(160);
+
+  setTimeout(() => flash.remove(), 300);
+}
+
 async function playTrainerIntro({ trainerSprite, trainerTitle, introQuote, enemySpeciesId, enemyLevel }) {
   const eImg = document.getElementById('battle-enemy-sprite');
   const eSp = SPECIES[enemySpeciesId];
@@ -350,25 +371,31 @@ async function playTrainerIntro({ trainerSprite, trainerTitle, introQuote, enemy
     });
 
     if (loaded) {
+      eImg.classList.remove('trainer-exit', 'pokemon-pop-in');
       eImg.src = trainerSprite;
       setBattleLog(introQuote ? `${trainerTitle}: ${introQuote}` : `¡${trainerTitle} te desafía!`);
       await wait(1250);
+
       setBattleLog(`🔴 ¡${trainerTitle} lanza una Poké Ball!`);
-      sound.playPet(false);
-      await wait(550);
+      eImg.classList.add('trainer-exit');
+      await playPokeballReleaseAnimation();
     }
   }
 
   if (eImg && eSp) {
+    eImg.classList.remove('trainer-exit', 'pokemon-pop-in');
     eImg.src = getSpriteUrl(eSp.dexId);
     eImg.onerror = () => {
       eImg.onerror = null;
       eImg.src = getFallbackSpriteUrl(eSp.dexId);
     };
+    void eImg.offsetWidth;
+    eImg.classList.add('pokemon-pop-in');
   }
-  flashBattleHit('battle-enemy-sprite');
+
   setBattleLog(`¡${trainerTitle} envía a ${eSp.name} (Nv. ${enemyLevel})!`);
   await wait(700);
+  eImg?.classList.remove('pokemon-pop-in');
 }
 
 async function startGymBattleFlow(gymId, alreadyStarted = false) {
@@ -550,11 +577,21 @@ async function handleEnemyKO() {
     activeBattle.enemyIdx = nextEnemyIdx;
     activeBattle.enemy = activeBattle.enemyParty[nextEnemyIdx];
     const nextSp = SPECIES[activeBattle.enemy.speciesId];
+    const eImg = document.getElementById('battle-enemy-sprite');
+
+    setBattleLog(`🔴 ¡${activeBattle.trainerTitle} lanza otra Poké Ball!`);
+    await playPokeballReleaseAnimation();
+
     setBattleSprites(activeBattle.player.speciesId, activeBattle.enemy.speciesId);
     updateBattleHUD();
-    flashBattleHit('battle-enemy-sprite');
+    if (eImg) {
+      eImg.classList.remove('pokemon-pop-in');
+      void eImg.offsetWidth;
+      eImg.classList.add('pokemon-pop-in');
+    }
     setBattleLog(`🔴 ¡${activeBattle.trainerTitle} saca a ${nextSp.name} (Nv. ${activeBattle.enemy.level})!`);
-    await wait(1000);
+    await wait(900);
+    eImg?.classList.remove('pokemon-pop-in');
     return false;
   }
   return true;
