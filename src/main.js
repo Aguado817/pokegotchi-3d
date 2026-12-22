@@ -920,7 +920,7 @@ function buildEvolutionTips(sp) {
             : rule.farewellType === 'water'
               ? 'Agua/Hielo'
               : 'Eléctrico';
-        let progress = `📊 Progreso: <strong>${current}/${rule.reqFarewells}</strong> de ${typeLabel} despedidos`;
+        let progress = `📊 Progreso: <strong>${current}/${rule.reqFarewells}</strong> de ${typeLabel} enviados a la Pokédex`;
         if (rule.reqBadges > 0) {
           const badges = (game.data.badges || []).length;
           progress += ` · <strong>${badges}/${rule.reqBadges}</strong> Líderes derrotados`;
@@ -961,11 +961,11 @@ function buildEvolutionTips(sp) {
     tips.push('💚 Cuidados para evolucionar: Hambre 100%, Amistad 100%, Higiene 100% y Energía ≥75%.');
   } else if (pre) {
     tips.push(
-      '👑 Evolución final: alcanza <strong>100% Amistad</strong> para despedirlo (+300 💰 y corona 👑).'
+      '👑 Evolución final: alcanza <strong>100% Amistad</strong> para enviarlo a la Pokédex (+300 💰 y corona 👑).'
     );
   } else {
     tips.push(
-      `👑 Pokémon sin evolución: llévalo al <strong>Nv. ${MIN_FAREWELL_LEVEL}</strong> y <strong>100% Amistad</strong> para despedirlo (+300 💰 y corona 👑).`
+      `👑 Pokémon sin evolución: llévalo al <strong>Nv. ${MIN_FAREWELL_LEVEL}</strong> y <strong>100% Amistad</strong> para enviarlo a la Pokédex (+300 💰 y corona 👑).`
     );
   }
 
@@ -1182,13 +1182,13 @@ function updateUI() {
 
     if (!hasNext) {
       if (game.canFarewell()) {
-        hintEl.textContent = '🕊️ ¡Vínculo máximo! Listo para emprender su viaje';
+        hintEl.textContent = '📖 ¡Vínculo máximo! Listo para enviarlo a la Pokédex';
         btnFarewell.style.display = 'flex';
       } else {
         const missingFarewell = [];
         if (d.level < MIN_FAREWELL_LEVEL) missingFarewell.push(`Nv. ${MIN_FAREWELL_LEVEL}`);
         if (Math.round(d.friendship) < 100) missingFarewell.push('100% Amistad');
-        hintEl.textContent = `👑 Evolución final · Falta: ${missingFarewell.join(' · ')} para despedirlo`;
+        hintEl.textContent = `👑 Evolución final · Falta: ${missingFarewell.join(' · ')} para enviarlo a la Pokédex`;
         btnFarewell.style.display = 'none';
       }
       btnEvolve.style.display = 'none';
@@ -1232,7 +1232,7 @@ function updateUI() {
   updateAccountUI();
 }
 
-// --- EVENTOS: ECLOSIÓN, EVOLUCIÓN Y DESPEDIDA ---
+// --- EVENTOS: ECLOSIÓN, EVOLUCIÓN Y ENVÍO A LA POKÉDEX ---
 async function playHatchSequence() {
   if (isAnimatingEvent || !game.canHatch()) return;
   isAnimatingEvent = true;
@@ -1290,7 +1290,7 @@ async function playFarewellSequence() {
   isAnimatingEvent = true;
 
   const sp = game.getCurrentSpecies();
-  showToast(`🕊️ ¡Hasta pronto, ${sp.name}! Quedas registrado en la Pokédex 👑 (+300 💰)`, false);
+  showToast(`📖 ¡${sp.name} ha sido enviado a la Pokédex! 👑 (+300 💰)`, false);
   sound.playFarewell();
   spawnFX('✨', 16);
   spriteEl.classList.add('fly-away');
