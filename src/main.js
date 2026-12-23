@@ -866,19 +866,26 @@ function renderShop() {
     habitatsGrid.innerHTML = ALL_HABITATS_LIST.map((hab) => {
       const isUnlocked = unlocked.includes(hab.id);
       const isActive = active === hab.id;
-      const canAfford = coins >= hab.price;
+      const isExclusiveLocked = Boolean(hab.leagueExclusive && !isUnlocked);
+      const canAfford = !isExclusiveLocked && coins >= hab.price;
+
       const label = isActive
         ? 'Equipado ✓'
         : isUnlocked
           ? 'Equipar'
-          : `Comprar · ${hab.price} 💰`;
+          : isExclusiveLocked
+            ? '🔒 Premio Liga'
+            : `Comprar · ${hab.price} 💰`;
+
       const color = isActive
         ? '#4ade80'
         : isUnlocked
           ? '#38bdf8'
-          : canAfford
-            ? '#fde047'
-            : '#cbd5e1';
+          : isExclusiveLocked
+            ? '#fbbf24'
+            : canAfford
+              ? '#fde047'
+              : '#cbd5e1';
 
       return `
         <div
