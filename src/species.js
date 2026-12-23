@@ -66,6 +66,13 @@ export const HABITATS = {
   cave: { id: 'cave', name: 'Cueva Cristalina', emoji: '🪨', price: 900 },
   snow: { id: 'snow', name: 'Cumbre Nevada', emoji: '❄️', price: 1050 },
   space: { id: 'space', name: 'Espacio Estelar', emoji: '🌌', price: 1500 },
+  league_summit: {
+    id: 'league_summit',
+    name: 'El Valle del Campeón',
+    emoji: '🇪🇸',
+    price: 0,
+    leagueExclusive: true,
+  },
 };
 
 export const ALL_HABITATS_LIST = Object.values(HABITATS);
