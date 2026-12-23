@@ -55,7 +55,7 @@ export function createGymModalController({ gameState, onStartGymBattle, onStartL
             const earned = badges.includes(gym.id);
             return `
               <div class="medal-slot ${earned ? 'earned' : 'missing'}">
-                <span class="medal-icon">${earned ? '🏅' : '⬜'}</span>
+                <span class="medal-icon">${earned ? (gym.badgeEmoji || '🏅') : '⬜'}</span>
                 <small>${gym.badgeName || `Medalla ${gym.id}`}</small>
               </div>
             `;
