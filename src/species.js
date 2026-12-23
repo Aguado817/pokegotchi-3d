@@ -69,7 +69,7 @@ export const HABITATS = {
   league_summit: {
     id: 'league_summit',
     name: 'El Valle del Campeón',
-    emoji: '🇪🇸',
+    emoji: '👑',
     price: 0,
     leagueExclusive: true,
   },
