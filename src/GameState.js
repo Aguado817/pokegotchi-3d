@@ -1266,22 +1266,6 @@ export class GameState {
     };
   }
 
-    if ((this.data.coins || 0) < hab.price) {
-      return { ok: false, msg: `💰 Necesitas ${hab.price} Pokécuartos para ${hab.name}` };
-    }
-
-    this.data.coins -= hab.price;
-    this.data.unlockedHabitats.push(hab.id);
-    this.data.activeHabitat = hab.id;
-    this.save();
-    return {
-      ok: true,
-      habitat: hab,
-      equippedOnly: false,
-      msg: `${hab.emoji} ¡Desbloqueaste y equipaste ${hab.name}!`,
-    };
-  }
-
   isGymUnlocked(gymId) {
     if (gymId <= 1) return true;
     return (this.data.badges || []).includes(gymId - 1);
