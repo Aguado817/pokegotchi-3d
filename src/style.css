@@ -1392,3 +1392,70 @@ body.habitat-space #bg-layer {
   width: 100%;
   margin-top: 6px;
 }
+
+/* --- FONDOS ILUSTRADOS DE LOS 7 HÁBITATS --- */
+#bg-layer,
+body.habitat-meadow #bg-layer {
+  background-image:
+    url('/habitats/meadow.webp'),
+    url('/habitats/meadow.jpg'),
+    url('/habitats/meadow.jpeg'),
+    url('/habitats/meadow.png'),
+    linear-gradient(180deg, #60a5fa 0%, #bae6fd 52%, #86efac 52%, #4ade80 100%);
+  background-size: cover;
+  background-position: center bottom;
+}
+
+body.habitat-beach #bg-layer {
+  background-image:
+    url('/habitats/beach.webp'),
+    url('/habitats/beach.jpg'),
+    url('/habitats/beach.jpeg'),
+    url('/habitats/beach.png'),
+    linear-gradient(180deg, #0284c7 0%, #38bdf8 46%, #0ea5e9 56%, #fde68a 58%, #f59e0b 100%);
+}
+
+body.habitat-forest #bg-layer {
+  background-image:
+    url('/habitats/forest.webp'),
+    url('/habitats/forest.jpg'),
+    url('/habitats/forest.jpeg'),
+    url('/habitats/forest.png'),
+    linear-gradient(180deg, #064e3b 0%, #047857 42%, #065f46 58%, #14532d 100%);
+}
+
+body.habitat-cave #bg-layer {
+  background-image:
+    url('/habitats/cave.webp'),
+    url('/habitats/cave.jpg'),
+    url('/habitats/cave.jpeg'),
+    url('/habitats/cave.png'),
+    linear-gradient(180deg, #0f172a 0%, #1e1b4b 48%, #312e81 62%, #1e293b 100%);
+}
+
+body.habitat-snow #bg-layer {
+  background-image:
+    url('/habitats/snow.webp'),
+    url('/habitats/snow.jpg'),
+    url('/habitats/snow.jpeg'),
+    url('/habitats/snow.png'),
+    linear-gradient(180deg, #1d4ed8 0%, #93c5fd 48%, #e0f2fe 56%, #f8fafc 100%);
+}
+
+body.habitat-space #bg-layer {
+  background-image:
+    url('/habitats/space.webp'),
+    url('/habitats/space.jpg'),
+    url('/habitats/space.jpeg'),
+    url('/habitats/space.png'),
+    linear-gradient(180deg, #020617 0%, #0f172a 45%, #3b0764 78%, #1e1b4b 100%);
+}
+
+body.habitat-league_summit #bg-layer {
+  background-image:
+    url('/habitats/league_summit.webp'),
+    url('/habitats/league_summit.jpg'),
+    url('/habitats/league_summit.jpeg'),
+    url('/habitats/league_summit.png'),
+    linear-gradient(180deg, #b45309 0%, #f59e0b 45%, #fde68a 75%, #fef3c7 100%);
+}
