@@ -1243,13 +1243,28 @@ export class GameState {
     if (isUnlocked) {
       this.data.activeHabitat = hab.id;
       this.save();
-      return {
-        ok: true,
-        habitat: hab,
-        equippedOnly: true,
-        msg: `${hab.emoji} Hábitat cambiado a ${hab.name}`,
-      };
+      return { ok: true, habitat: hab, equippedOnly: true, msg: `${hab.emoji} Hábitat cambiado a ${hab.name}` };
     }
+
+    if (hab.leagueExclusive) {
+      return { ok: false, msg: `🏆 Gana la Liga Pokémon para desbloquear ${hab.name}` };
+    }
+
+    if ((this.data.coins || 0) < hab.price) {
+      return { ok: false, msg: `💰 Necesitas ${hab.price} Pokécuartos para ${hab.name}` };
+    }
+
+    this.data.coins -= hab.price;
+    this.data.unlockedHabitats.push(hab.id);
+    this.data.activeHabitat = hab.id;
+    this.save();
+    return {
+      ok: true,
+      habitat: hab,
+      equippedOnly: false,
+      msg: `${hab.emoji} ¡Desbloqueaste y equipaste ${hab.name}!`,
+    };
+  }
 
     if ((this.data.coins || 0) < hab.price) {
       return { ok: false, msg: `💰 Necesitas ${hab.price} Pokécuartos para ${hab.name}` };
@@ -1446,9 +1461,13 @@ export class GameState {
         const habitats = new Set(this.data.leagueRewards.unlockedHabitats || []);
         habitats.add(pack.firstTimeUnlocks.exclusiveHabitat);
         this.data.leagueRewards.unlockedHabitats = Array.from(habitats);
-        const bonusStones = pack.firstTimeUnlocks.evolutionStones || 0;
+
+        if (!this.data.unlockedHabitats.includes(pack.firstTimeUnlocks.exclusiveHabitat)) {
+          this.data.unlockedHabitats.push(pack.firstTimeUnlocks.exclusiveHabitat);
+        }
+
         this.data.leagueRewards.evolutionStones =
-          (this.data.leagueRewards.evolutionStones || 0) + bonusStones;
+          (this.data.leagueRewards.evolutionStones || 0) + (pack.firstTimeUnlocks.evolutionStones || 0);
       }
 
       if (pack.rotatingReward) {
