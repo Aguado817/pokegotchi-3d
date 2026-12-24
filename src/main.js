@@ -1801,11 +1801,41 @@ syncCareSuppliesUI();
   );
 })();
 
-// --- CÓDIGO SECRETO DE MONEDAS (OCULTO) ---
+// --- CÓDIGOS SECRETOS (OCULTOS) ---
 (() => {
-  const SECRET_CODE = 'kanto10k'; // <-- Cambia esto por tu palabra secreta (en minúsculas)
+  const SECRET_COINS_CODE = 'kanto10k';   // <-- Tu palabra secreta para monedas (minúsculas)
+  const SECRET_ENERGY_CODE = 'energia0';  // <-- Tu palabra secreta para no gastar energía (minúsculas)
   const REWARD_COINS = 10000;
+  const ENERGY_CHEAT_KEY = 'pokegotchi_cheat_no_energy';
+
+  let noEnergyCheat = localStorage.getItem(ENERGY_CHEAT_KEY) === '1';
   let keyBuffer = '';
+  const maxCodeLen = Math.max(SECRET_COINS_CODE.length, SECRET_ENERGY_CODE.length);
+
+  // Interceptar entrenar y gimnasios para no gastar ni exigir energía si el cheat está activo
+  const origTrain = game.train.bind(game);
+  game.train = () => {
+    if (!noEnergyCheat) return origTrain();
+    game.applyElapsedTime();
+    const prevEnergy = game.data.energy;
+    game.data.energy = 100;
+    const res = origTrain();
+    game.data.energy = prevEnergy;
+    if (res?.ok) game.save();
+    return res;
+  };
+
+  const origCanStartGym = game.canStartGymBattle.bind(game);
+  game.canStartGymBattle = (gymId) => {
+    if (!noEnergyCheat) return origCanStartGym(gymId);
+    game.applyElapsedTime();
+    const prevEnergy = game.data.energy;
+    game.data.energy = 100;
+    const res = origCanStartGym(gymId);
+    game.data.energy = prevEnergy;
+    if (res?.ok) return { ...res, energyCost: 0 };
+    return res;
+  };
 
   function grantSecretCoins() {
     game.data.coins = (Number(game.data.coins) || 0) + REWARD_COINS;
@@ -1816,16 +1846,44 @@ syncCareSuppliesUI();
     showToast(`🤫 +${REWARD_COINS} 💰 añadidos`);
   }
 
-  // 1. En PC: escribir la palabra secreta directamente con el teclado
+  function toggleNoEnergyCheat() {
+    noEnergyCheat = !noEnergyCheat;
+    localStorage.setItem(ENERGY_CHEAT_KEY, noEnergyCheat ? '1' : '0');
+    sound?.playExplore?.(noEnergyCheat);
+    spawnFX(noEnergyCheat ? ['⚡', '✨'] : ['🔋'], 8);
+    showToast(
+      noEnergyCheat
+        ? '⚡ Sin gasto de energía ACTIVADO (entrenar y gimnasios)'
+        : '🔋 Sin gasto de energía DESACTIVADO'
+    );
+  }
+
+  function tryCheatCode(raw) {
+    const code = (raw || '').trim().toLowerCase();
+    if (code === SECRET_COINS_CODE) {
+      grantSecretCoins();
+      return true;
+    }
+    if (code === SECRET_ENERGY_CODE) {
+      toggleNoEnergyCheat();
+      return true;
+    }
+    return false;
+  }
+
+  // 1. En PC: escribir el código directamente con el teclado
   window.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (e.key.length !== 1) return;
 
-    keyBuffer = (keyBuffer + e.key.toLowerCase()).slice(-SECRET_CODE.length);
-    if (keyBuffer === SECRET_CODE) {
+    keyBuffer = (keyBuffer + e.key.toLowerCase()).slice(-maxCodeLen);
+    if (keyBuffer.endsWith(SECRET_COINS_CODE)) {
       keyBuffer = '';
       grantSecretCoins();
+    } else if (keyBuffer.endsWith(SECRET_ENERGY_CODE)) {
+      keyBuffer = '';
+      toggleNoEnergyCheat();
     }
   });
 
@@ -1844,9 +1902,7 @@ syncCareSuppliesUI();
     if (tapCount >= 7) {
       tapCount = 0;
       const input = window.prompt('Código:');
-      if (input && input.trim().toLowerCase() === SECRET_CODE) {
-        grantSecretCoins();
-      }
+      if (input) tryCheatCode(input);
     }
   });
 })();
