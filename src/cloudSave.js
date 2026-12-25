@@ -1,9 +1,18 @@
 import { createClient } from '@supabase/supabase-js';
 
-const url = import.meta.env.VITE_SUPABASE_URL;
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const url = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
-export const supabase = url && anonKey ? createClient(url, anonKey) : null;
+let client = null;
+try {
+  if (/^https?:\/\//i.test(url) && anonKey) {
+    client = createClient(url, anonKey);
+  }
+} catch (err) {
+  console.error('Error iniciando Supabase:', err);
+}
+
+export const supabase = client;
 
 export function isCloudConfigured() {
   return Boolean(supabase);
@@ -33,6 +42,34 @@ export async function signInWithEmail(email) {
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: { emailRedirectTo: window.location.origin },
+  });
+  if (error) throw error;
+}
+
+export async function signInWithPassword(email, password) {
+  if (!supabase) throw new Error('Falta configurar Supabase en .env');
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (error) throw error;
+  return data.session;
+}
+
+export async function signUpWithPassword(email, password) {
+  if (!supabase) throw new Error('Falta configurar Supabase en .env');
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+  });
+  if (error) throw error;
+  return data.session;
+}
+
+export async function updateUserPassword(newPassword) {
+  if (!supabase) throw new Error('Falta configurar Supabase en .env');
+  const { error } = await supabase.auth.updateUser({
+    password: newPassword,
   });
   if (error) throw error;
 }
