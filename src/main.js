@@ -33,7 +33,9 @@ import {
   isCloudConfigured,
   getSession,
   onAuthStateChange,
-  signInWithEmail,
+  signInWithPassword,
+  signUpWithPassword,
+  updateUserPassword,
   signOut,
 } from './cloudSave.js';
 
