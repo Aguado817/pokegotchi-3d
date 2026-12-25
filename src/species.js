@@ -391,14 +391,16 @@ export const STARTER_IDS = ALL_SPECIES_LIST
   .filter((sp) => !sp.isTrophy && !EVOLVED_IDS.has(sp.id))
   .map((sp) => sp.id);
 
-export function getSpriteUrl(dexId) {
-  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/${dexId}.gif`;
+export function getSpriteUrl(dexId, isShiny = false) {
+  const shinyPath = isShiny ? 'shiny/' : '';
+  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/${shinyPath}${dexId}.gif`;
 }
 
 export function getBackSpriteUrl(dexId) {
   return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/back/${dexId}.gif`;
 }
 
-export function getFallbackSpriteUrl(dexId) {
-  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dexId}.png`;
+export function getFallbackSpriteUrl(dexId, isShiny = false) {
+  const shinyPath = isShiny ? 'shiny/' : '';
+  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${shinyPath}${dexId}.png`;
 }
