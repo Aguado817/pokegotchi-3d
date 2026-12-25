@@ -27,6 +27,7 @@ export const CARE_PACK_QTY = 5;
 export const CARE_PACK_PRICE = 40;
 export const MAX_LEVEL = 50;
 export const MIN_FAREWELL_LEVEL = 30;
+export const SHINY_LEGENDARY_IDS = ['articuno', 'zapdos', 'moltres', 'mewtwo', 'mew'];
 const CARE_REWARD_COOLDOWN_MS = 15000;
 
 const BASIC_CARE_SHOP_ITEMS = [
@@ -157,6 +158,12 @@ export class GameState {
   createNewEggData(existing = null) {
     const pokedex = existing?.pokedex ?? [];
     const completedFinals = existing?.completedFinals ?? [];
+    const shinyPokedex = Array.isArray(existing?.shinyPokedex)
+      ? [...new Set(existing.shinyPokedex.map(migrateLegacySpeciesId).filter((id) => Boolean(SPECIES[id])))]
+      : [];
+    const shinyCompletedFinals = Array.isArray(existing?.shinyCompletedFinals)
+      ? [...new Set(existing.shinyCompletedFinals.map(migrateLegacySpeciesId).filter((id) => Boolean(SPECIES[id])))]
+      : [];
     const releasedSpecies = Array.isArray(existing?.releasedSpecies)
       ? [...new Set(existing.releasedSpecies.map(migrateLegacySpeciesId).filter((id) => Boolean(SPECIES[id])))]
       : [];
@@ -221,7 +228,9 @@ export class GameState {
       deadStarters = [];
     }
 
-    let basePool = deadStarters.length > 0 ? aliveStarters : STARTER_IDS;
+    let normalBasePool = deadStarters.length > 0 ? aliveStarters : STARTER_IDS;
+    const legendaryShinyPool = SHINY_LEGENDARY_IDS.filter((id) => Boolean(SPECIES[id]));
+    let shinyBasePool = [...new Set([...normalBasePool, ...legendaryShinyPool])];
 
     // Aplicar incienso si hay uno activo y consumirlo al generar el nuevo huevo
     const incense = ['fire', 'water', 'electric'].includes(existing?.activeIncense)
@@ -229,18 +238,49 @@ export class GameState {
       : null;
 
     if (incense) {
-      const filtered = basePool.filter((id) => matchesIncenseType(SPECIES[id], incense));
-      if (filtered.length > 0) basePool = filtered;
+      const filteredNormal = normalBasePool.filter((id) => matchesIncenseType(SPECIES[id], incense));
+      if (filteredNormal.length > 0) normalBasePool = filteredNormal;
+      const filteredShiny = shinyBasePool.filter((id) => matchesIncenseType(SPECIES[id], incense));
+      if (filteredShiny.length > 0) shinyBasePool = filteredShiny;
     }
 
-    const unseenStarters = basePool.filter((id) => !pokedex.includes(id));
-    const pool = unseenStarters.length > 0 ? unseenStarters : basePool;
+    // Crianza Shiny desbloqueada al conseguir las 8 medallas (50% probabilidad)
+    const canBreedShiny = badges.length >= 8;
+    const unseenNormal = normalBasePool.filter((id) => !pokedex.includes(id));
+    const unseenShiny = canBreedShiny ? shinyBasePool.filter((id) => !shinyPokedex.includes(id)) : [];
+
+    let isShiny = false;
+    let pool = normalBasePool;
+
+    if (!canBreedShiny) {
+      pool = unseenNormal.length > 0 ? unseenNormal : normalBasePool;
+    } else {
+      const wantShiny = Math.random() < 0.5;
+      if (wantShiny && unseenShiny.length > 0) {
+        isShiny = true;
+        pool = unseenShiny;
+      } else if (!wantShiny && unseenNormal.length > 0) {
+        isShiny = false;
+        pool = unseenNormal;
+      } else if (unseenShiny.length > 0) {
+        isShiny = true;
+        pool = unseenShiny;
+      } else if (unseenNormal.length > 0) {
+        isShiny = false;
+        pool = unseenNormal;
+      } else {
+        isShiny = wantShiny;
+        pool = isShiny ? shinyBasePool : normalBasePool;
+      }
+    }
+
     const chosenStarter = pool[Math.floor(Math.random() * pool.length)];
 
     return {
       isEgg: true,
       eggProgress: 0,
       speciesId: chosenStarter,
+      isShiny,
       personalityId: pickRandomPersonalityId(),
       level: 1,
       exp: 0,
@@ -263,6 +303,8 @@ export class GameState {
       activeHabitat,
       pokedex,
       completedFinals,
+      shinyPokedex,
+      shinyCompletedFinals,
       stones,
       leagueWins,
       leagueStage,
@@ -309,6 +351,18 @@ export class GameState {
       ? parsed.completedFinals.map(migrateLegacySpeciesId)
       : [];
     merged.completedFinals = [...new Set(rawFinals.filter((id) => Boolean(SPECIES[id])))];
+
+    const rawShinyDex = Array.isArray(parsed?.shinyPokedex)
+      ? parsed.shinyPokedex.map(migrateLegacySpeciesId)
+      : [];
+    merged.shinyPokedex = [...new Set(rawShinyDex.filter((id) => Boolean(SPECIES[id])))];
+
+    const rawShinyFinals = Array.isArray(parsed?.shinyCompletedFinals)
+      ? parsed.shinyCompletedFinals.map(migrateLegacySpeciesId)
+      : [];
+    merged.shinyCompletedFinals = [...new Set(rawShinyFinals.filter((id) => Boolean(SPECIES[id])))];
+
+    merged.isShiny = Boolean(parsed?.isShiny);
 
     const rawReleased = Array.isArray(parsed?.releasedSpecies)
       ? parsed.releasedSpecies.map(migrateLegacySpeciesId)
@@ -399,10 +453,12 @@ export class GameState {
     merged.lastExploreAt = Math.max(0, Number(parsed?.lastExploreAt) || 0);
 
     merged.speciesId = migrateLegacySpeciesId(merged.speciesId);
-    if (!SPECIES[merged.speciesId] || SPECIES[merged.speciesId].isTrophy) {
+    // Permitir legendarios trofeo SOLO si son Shiny
+    if (!SPECIES[merged.speciesId] || (SPECIES[merged.speciesId].isTrophy && !merged.isShiny)) {
       merged.speciesId = STARTER_IDS[0];
       merged.isEgg = true;
       merged.eggProgress = 0;
+      merged.isShiny = false;
     }
 
     if (!PERSONALITIES[merged.personalityId]) {
@@ -506,6 +562,7 @@ export class GameState {
     return Boolean(
       !save.isEgg ||
       (save.pokedex && save.pokedex.length > 0) ||
+      (save.shinyPokedex && save.shinyPokedex.length > 0) ||
       (save.badges && save.badges.length > 0) ||
       (save.coins || 0) > 0 ||
       (save.unlockedHabitats && save.unlockedHabitats.length > 1) ||
@@ -553,6 +610,10 @@ export class GameState {
 
   clamp(v, min = 0, max = 100) {
     return Math.max(min, Math.min(max, v));
+  }
+
+  hasShinyUnlocked() {
+    return (this.data.badges || []).length >= 8;
   }
 
   getBerryCount() {
@@ -748,9 +809,16 @@ export class GameState {
     return SPECIES[this.data.speciesId] || SPECIES[STARTER_IDS[0]];
   }
 
-  registerDex(speciesId) {
-    if (!this.data.pokedex.includes(speciesId)) {
-      this.data.pokedex.push(speciesId);
+  registerDex(speciesId, asShiny = this.data.isShiny) {
+    if (asShiny) {
+      if (!Array.isArray(this.data.shinyPokedex)) this.data.shinyPokedex = [];
+      if (!this.data.shinyPokedex.includes(speciesId)) {
+        this.data.shinyPokedex.push(speciesId);
+      }
+    } else {
+      if (!this.data.pokedex.includes(speciesId)) {
+        this.data.pokedex.push(speciesId);
+      }
     }
   }
 
@@ -771,7 +839,7 @@ export class GameState {
       }
 
       if (earned) {
-        this.registerDex(speciesId);
+        this.registerDex(speciesId, false);
         if (!this.data.completedFinals.includes(speciesId)) {
           this.data.completedFinals.push(speciesId);
         }
@@ -840,7 +908,8 @@ export class GameState {
 
     let nextId = sp.nextId;
     if (Array.isArray(sp.nextIds) && sp.nextIds.length > 0) {
-      const unseen = sp.nextIds.filter((id) => !this.data.pokedex.includes(id));
+      const dexToCheck = this.data.isShiny ? (this.data.shinyPokedex || []) : this.data.pokedex;
+      const unseen = sp.nextIds.filter((id) => !dexToCheck.includes(id));
       const pool = unseen.length > 0 ? unseen : sp.nextIds;
       nextId = pool[Math.floor(Math.random() * pool.length)];
     }
@@ -867,7 +936,12 @@ export class GameState {
     const finishedId = finishedSp.id;
 
     this.registerDex(finishedId);
-    if (!this.data.completedFinals.includes(finishedId)) {
+    if (this.data.isShiny) {
+      if (!Array.isArray(this.data.shinyCompletedFinals)) this.data.shinyCompletedFinals = [];
+      if (!this.data.shinyCompletedFinals.includes(finishedId)) {
+        this.data.shinyCompletedFinals.push(finishedId);
+      }
+    } else if (!this.data.completedFinals.includes(finishedId)) {
       this.data.completedFinals.push(finishedId);
     }
     if (!Array.isArray(this.data.releasedSpecies)) this.data.releasedSpecies = [];
@@ -1139,7 +1213,6 @@ export class GameState {
       return { ok: false, msg: `💰 Necesitas ${item.price} Pokécuartos` };
     }
 
-    // Consumibles básicos (se pueden comprar incluso en fase de huevo)
     if (item.id === 'berry_pack') {
       const qty = item.packQty || CARE_PACK_QTY;
       this.data.coins -= item.price;
@@ -1164,7 +1237,6 @@ export class GameState {
       };
     }
 
-    // Inciensos elementales (aplican al próximo huevo)
     if (item.incenseType) {
       if (this.data.activeIncense === item.incenseType) {
         return { ok: false, msg: `${item.emoji} Ya tienes activo el ${item.name} para tu próximo huevo` };
@@ -1436,14 +1508,12 @@ export class GameState {
     this.syncLeagueTeamSnapshot(teamSnapshot);
     const currentStage = Math.max(0, Math.min(4, Number(this.data.leagueStage) || 0));
 
-    // Sin curación automática entre combates de la Liga
     if (currentStage < 4) {
       this.data.leagueStage = currentStage + 1;
       this.save();
       return { completed: false, nextStage: this.data.leagueStage };
     }
 
-    // Victoria en el 5.º combate (Franco): suma histórica inalterable
     const nextWins = (Number(this.data.leagueWins) || 0) + 1;
     const rotIdx = Number(this.data.leagueRotationIdx) || 0;
     const pack = rewardCalculatorFn ? rewardCalculatorFn(nextWins, rotIdx) : null;
