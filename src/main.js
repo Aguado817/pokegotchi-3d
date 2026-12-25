@@ -1651,19 +1651,94 @@ accountModal?.addEventListener('click', (e) => {
   if (e.target === accountModal) closeModal(accountModal);
 });
 
+function translateAuthError(err) {
+  const msg = String(err?.message || '');
+  if (/invalid login credentials/i.test(msg)) return 'Correo o contraseña incorrectos.';
+  if (/user already registered/i.test(msg)) return 'Ese correo ya existe. Pulsa "Entrar".';
+  if (/password should be at least/i.test(msg)) return 'La contraseña debe tener al menos 6 caracteres.';
+  if (/email not confirmed/i.test(msg)) return 'Desactiva "Confirm email" en Supabase o revisa tu correo.';
+  return msg || 'Error de autenticación';
+}
+
 document.getElementById('account-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const input = document.getElementById('account-email');
-  const email = input?.value.trim();
-  if (!email) return;
+  const email = document.getElementById('account-email')?.value.trim();
+  const password = document.getElementById('account-password')?.value || '';
+  if (!email || password.length < 6) {
+    showToast('⚠️ Introduce correo y contraseña (mínimo 6 caracteres)');
+    return;
+  }
 
   try {
-    await signInWithEmail(email);
-    updateAccountUI('Enlace enviado. Revisa tu correo.');
-    showToast('✉️ Enlace mágico enviado. Ábrelo para iniciar sesión.');
+    updateAccountUI('Iniciando sesión...');
+    const session = await signInWithPassword(email, password);
+    currentSession = session;
+    if (session?.user) {
+      await game.setCloudUser(session.user.id);
+      loadCurrentSprite();
+      updateUI();
+    }
+    const passInput = document.getElementById('account-password');
+    if (passInput) passInput.value = '';
+    updateAccountUI('Sesión iniciada y partida cargada ✓');
+    showToast('☁️ ¡Sesión iniciada y partida sincronizada!');
   } catch (err) {
-    updateAccountUI(err.message || 'No se pudo enviar el enlace');
-    showToast(`⚠️ ${err.message || 'Error al iniciar sesión'}`);
+    const msg = translateAuthError(err);
+    updateAccountUI(msg);
+    showToast(`⚠️ ${msg}`);
+  }
+});
+
+document.getElementById('btn-account-register')?.addEventListener('click', async () => {
+  const email = document.getElementById('account-email')?.value.trim();
+  const password = document.getElementById('account-password')?.value || '';
+  if (!email || password.length < 6) {
+    showToast('⚠️ Introduce tu correo y una contraseña de al menos 6 caracteres');
+    return;
+  }
+
+  try {
+    updateAccountUI('Creando cuenta...');
+    const session = await signUpWithPassword(email, password);
+    const passInput = document.getElementById('account-password');
+    if (passInput) passInput.value = '';
+
+    if (session?.user) {
+      currentSession = session;
+      await game.setCloudUser(session.user.id);
+      loadCurrentSprite();
+      updateUI();
+      updateAccountUI('Cuenta creada y sincronizada ✓');
+      showToast('☁️ ¡Cuenta creada y partida guardada en la nube!');
+    } else {
+      updateAccountUI('Cuenta creada. Confirma tu correo o desactiva "Confirm email" en Supabase.');
+      showToast('✉️ Cuenta creada. Revisa tu correo para confirmarla.');
+    }
+  } catch (err) {
+    const msg = translateAuthError(err);
+    updateAccountUI(msg);
+    showToast(`⚠️ ${msg}`);
+  }
+});
+
+document.getElementById('account-password-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = document.getElementById('account-new-password');
+  const newPass = input?.value || '';
+  if (newPass.length < 6) {
+    showToast('⚠️ La contraseña debe tener al menos 6 caracteres');
+    return;
+  }
+
+  try {
+    await updateUserPassword(newPass);
+    if (input) input.value = '';
+    updateAccountUI('Contraseña guardada ✓');
+    showToast('🔑 Contraseña guardada. Ya puedes entrar desde cualquier dispositivo.');
+  } catch (err) {
+    const msg = translateAuthError(err);
+    updateAccountUI(msg);
+    showToast(`⚠️ ${msg}`);
   }
 });
 
