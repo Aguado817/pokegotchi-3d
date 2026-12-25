@@ -147,6 +147,7 @@ export class GameState {
     this.onStateChange = null;
     this.careCooldowns = { pet: 0, feed: 0, clean: 0 };
     this.lastDeathEvent = null;
+    this.hadLocalSave = false;
 
     this.data = this.load();
     this.applyElapsedTime();
@@ -436,9 +437,14 @@ export class GameState {
   load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return this.createNewEggData();
+      if (!raw) {
+        this.hadLocalSave = false;
+        return this.createNewEggData();
+      }
+      this.hadLocalSave = true;
       return this.normalizeData(JSON.parse(raw));
     } catch {
+      this.hadLocalSave = false;
       return this.createNewEggData();
     }
   }
@@ -495,6 +501,18 @@ export class GameState {
     return this.syncWithCloud();
   }
 
+  hasRealProgress(save) {
+    if (!save) return false;
+    return Boolean(
+      !save.isEgg ||
+      (save.pokedex && save.pokedex.length > 0) ||
+      (save.badges && save.badges.length > 0) ||
+      (save.coins || 0) > 0 ||
+      (save.unlockedHabitats && save.unlockedHabitats.length > 1) ||
+      (save.leagueWins || 0) > 0
+    );
+  }
+
   async syncWithCloud() {
     if (!this.cloudUserId) return null;
 
@@ -507,8 +525,12 @@ export class GameState {
       const localWins = Number(this.data.leagueWins) || 0;
       const remoteWins = Number(normalizedRemote.leagueWins) || 0;
 
-      if (remoteUpdated >= localUpdated) {
+      const localIsEmpty = !this.hadLocalSave || !this.hasRealProgress(this.data);
+      const remoteHasProgress = this.hasRealProgress(normalizedRemote);
+
+      if (remoteUpdated >= localUpdated || (localIsEmpty && remoteHasProgress)) {
         this.data = normalizedRemote;
+        this.hadLocalSave = true;
         if (localWins > this.data.leagueWins) {
           this.data.leagueWins = localWins;
         }
@@ -524,6 +546,7 @@ export class GameState {
       }
     }
 
+    this.hadLocalSave = true;
     await this.pushToCloud();
     return 'uploaded';
   }
