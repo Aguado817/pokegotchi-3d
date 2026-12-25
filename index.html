@@ -233,6 +233,7 @@
     </div>
 
     <!-- Modal Cuenta / Nube -->
+    <!-- Modal Cuenta / Nube -->
     <div id="account-modal" class="modal-backdrop hidden-block">
       <div class="glass-card pokedex-panel account-panel">
         <div class="pokedex-header">
@@ -245,17 +246,30 @@
 
         <div id="account-logged-out" class="account-box">
           <p class="account-copy">
-            Introduce tu correo para recibir un enlace mágico. Cada jugador tendrá su propia partida separada aunque borre los datos del navegador.
+            Inicia sesión con tu correo y contraseña para recargar y sincronizar tu partida al instante en cualquier dispositivo.
           </p>
           <form id="account-form" class="account-form">
             <input
               id="account-email"
               type="email"
               required
+              autocomplete="email"
               placeholder="tu-correo@ejemplo.com"
               class="account-input"
             />
-            <button type="submit" class="glass-btn">Enviar enlace</button>
+            <input
+              id="account-password"
+              type="password"
+              required
+              minlength="6"
+              autocomplete="current-password"
+              placeholder="Contraseña (mín. 6 caracteres)"
+              class="account-input"
+            />
+            <div class="account-actions" style="width: 100%;">
+              <button type="submit" class="glass-btn">Entrar</button>
+              <button type="button" id="btn-account-register" class="glass-btn">Crear cuenta</button>
+            </div>
           </form>
         </div>
 
@@ -265,10 +279,21 @@
             <button id="btn-sync-now" class="glass-btn">🔄 Sincronizar ahora</button>
             <button id="btn-logout" class="glass-btn">Cerrar sesión</button>
           </div>
+          <form id="account-password-form" class="account-form" style="margin-top: 6px;">
+            <input
+              id="account-new-password"
+              type="password"
+              required
+              minlength="6"
+              autocomplete="new-password"
+              placeholder="Nueva contraseña (mín. 6 caracteres)"
+              class="account-input"
+            />
+            <button type="submit" class="glass-btn">🔑 Guardar contraseña</button>
+          </form>
         </div>
       </div>
     </div>
-
     <div id="sleep-badge" class="sleep-badge hidden">💤 Durmiendo...</div>
     <div id="status-toast" class="toast hidden"></div>
 
