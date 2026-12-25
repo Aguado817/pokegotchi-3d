@@ -55,6 +55,7 @@ let isAnimatingEvent = false;
 let currentSession = null;
 let activeShopTab = 'items';
 let activeBattle = null;
+let dexViewMode = 'normal';
 const pokeLoreCache = new Map();
 
 const eggEl = document.getElementById('egg-sprite');
@@ -127,7 +128,8 @@ function showToast(msg, autoHide = true) {
   toastEl.classList.remove('hidden');
   if (autoHide) {
     clearTimeout(toastEl._timer);
-    toastEl._timer = setTimeout(() => toastEl.classList.add('hidden'), 3200);
+    const duration = typeof autoHide === 'number' ? autoHide : 3200;
+    toastEl._timer = setTimeout(() => toastEl.classList.add('hidden'), duration);
   }
 }
 
@@ -165,7 +167,9 @@ function triggerPetAnimation(animClass = 'jump') {
 function loadCurrentSprite() {
   if (!spriteEl) return;
   const sp = game.getCurrentSpecies();
+  const isShiny = Boolean(game.data.isShiny);
   spriteEl.classList.remove('fly-away', 'idle-breathe');
+  spriteEl.classList.toggle('is-shiny', isShiny);
 
   spriteEl.onload = () => {
     const isMobile = window.innerWidth <= 600;
@@ -175,10 +179,10 @@ function loadCurrentSprite() {
     spriteEl.style.height = `${Math.round(targetHeight)}px`;
   };
 
-  spriteEl.src = getSpriteUrl(sp.dexId);
+  spriteEl.src = getSpriteUrl(sp.dexId, isShiny);
   spriteEl.onerror = () => {
     spriteEl.onerror = null;
-    spriteEl.src = getFallbackSpriteUrl(sp.dexId);
+    spriteEl.src = getFallbackSpriteUrl(sp.dexId, isShiny);
   };
 }
 
@@ -217,25 +221,26 @@ if (gymsModal && gymModalContent) {
   gymModalController.bindTabs(gymsModal, gymModalContent);
 }
 
-function setBattleSprites(playerSpeciesId, enemySpeciesId) {
+function setBattleSprites(playerSpeciesId, enemySpeciesId, playerIsShiny = false) {
   const pSp = SPECIES[playerSpeciesId];
   const eSp = SPECIES[enemySpeciesId];
 
   const pImg = document.getElementById('battle-player-sprite');
   if (pImg && pSp) {
-    pImg.src = getBackSpriteUrl(pSp.dexId);
+    pImg.classList.toggle('is-shiny', Boolean(playerIsShiny));
+    pImg.src = getBackSpriteUrl(pSp.dexId, Boolean(playerIsShiny));
     pImg.onerror = () => {
       pImg.onerror = null;
-      pImg.src = getFallbackSpriteUrl(pSp.dexId);
+      pImg.src = getFallbackSpriteUrl(pSp.dexId, Boolean(playerIsShiny));
     };
   }
 
   const eImg = document.getElementById('battle-enemy-sprite');
   if (eImg && eSp) {
-    eImg.src = getSpriteUrl(eSp.dexId);
+    eImg.src = getSpriteUrl(eSp.dexId, false);
     eImg.onerror = () => {
       eImg.onerror = null;
-      eImg.src = getFallbackSpriteUrl(eSp.dexId);
+      eImg.src = getFallbackSpriteUrl(eSp.dexId, false);
     };
   }
 }
@@ -255,7 +260,8 @@ function updateBattleHUD() {
       ? ` (${activeBattle.enemyIdx + 1}/${activeBattle.enemyParty.length})`
       : '';
 
-  document.getElementById('battle-player-name').textContent = `${pSp.name}${pPartyTag}`;
+  const shinyPrefix = player.isShiny ? '✨ ' : '';
+  document.getElementById('battle-player-name').textContent = `${shinyPrefix}${pSp.name}${pPartyTag}`;
   document.getElementById('battle-player-lvl').textContent = `Nv. ${player.level}`;
   document.getElementById('battle-enemy-name').textContent = `${eSp.name}${ePartyTag}`;
   document.getElementById('battle-enemy-lvl').textContent = `Nv. ${enemy.level}`;
@@ -384,10 +390,10 @@ async function playTrainerIntro({ trainerSprite, trainerTitle, introQuote, enemy
 
   if (eImg && eSp) {
     eImg.classList.remove('trainer-exit', 'pokemon-pop-in');
-    eImg.src = getSpriteUrl(eSp.dexId);
+    eImg.src = getSpriteUrl(eSp.dexId, false);
     eImg.onerror = () => {
       eImg.onerror = null;
-      eImg.src = getFallbackSpriteUrl(eSp.dexId);
+      eImg.src = getFallbackSpriteUrl(eSp.dexId, false);
     };
     void eImg.offsetWidth;
     eImg.classList.add('pokemon-pop-in');
@@ -421,6 +427,7 @@ async function startGymBattleFlow(gymId, alreadyStarted = false) {
     hygiene: d.hygiene,
     isEnemy: false,
   });
+  player.isShiny = Boolean(d.isShiny);
 
   const enemyParty = encounter.isLeader
     ? getGymParty(gymId, encounter.enemy.speciesId, encounter.gym.leaderLevel)
@@ -444,7 +451,7 @@ async function startGymBattleFlow(gymId, alreadyStarted = false) {
     ? `¡Combate por la ${encounter.gym.badgeName} contra ${encounter.trainerTitle}!`
     : `${encounter.trainerTitle} · Combate ${Math.min(9, wins + 1)}/10`;
 
-  setBattleSprites(player.speciesId, activeBattle.enemy.speciesId);
+  setBattleSprites(player.speciesId, activeBattle.enemy.speciesId, player.isShiny);
   closeModal(gymsModal);
   updateUI();
   updateBattleHUD();
@@ -478,6 +485,8 @@ async function startLeagueBattleFlow(stageIndex, teamSnapshot) {
     ? teamSnapshot
     : game.data.leagueTeam || [];
 
+  const shinyFinals = game.data.shinyCompletedFinals || [];
+
   const playerParty = sourceTeam.map((member) => {
     const fighter = computeFighterStats({
       speciesId: member.speciesId,
@@ -486,6 +495,7 @@ async function startLeagueBattleFlow(stageIndex, teamSnapshot) {
     });
     const ratio = member.maxHp > 0 ? Math.max(0, Math.min(1, member.hp / member.maxHp)) : 1;
     fighter.hp = member.fainted ? 0 : Math.max(0, Math.round(fighter.maxHp * ratio));
+    fighter.isShiny = shinyFinals.includes(member.speciesId);
     return fighter;
   });
 
@@ -515,7 +525,7 @@ async function startLeagueBattleFlow(stageIndex, teamSnapshot) {
   document.getElementById('battle-title').textContent = `🏆 Liga Pokémon (${stageIndex + 1}/5)`;
   document.getElementById('battle-subtitle').textContent = `${stageCfg.title} · Especialidad: ${stageCfg.specialty}`;
 
-  setBattleSprites(activeBattle.player.speciesId, activeBattle.enemy.speciesId);
+  setBattleSprites(activeBattle.player.speciesId, activeBattle.enemy.speciesId, activeBattle.player.isShiny);
   closeModal(gymsModal);
   updateUI();
   updateBattleHUD();
@@ -582,7 +592,11 @@ async function handleEnemyKO() {
     setBattleLog(`🔴 ¡${activeBattle.trainerTitle} lanza otra Poké Ball!`);
     await playPokeballReleaseAnimation();
 
-    setBattleSprites(activeBattle.player.speciesId, activeBattle.enemy.speciesId);
+    setBattleSprites(
+      activeBattle.player.speciesId,
+      activeBattle.enemy.speciesId,
+      Boolean(activeBattle.player.isShiny)
+    );
     updateBattleHUD();
     if (eImg) {
       eImg.classList.remove('pokemon-pop-in');
@@ -605,9 +619,13 @@ async function handlePlayerKO() {
       activeBattle.playerIdx = nextIdx;
       activeBattle.player = activeBattle.playerParty[nextIdx];
       const nextSp = SPECIES[activeBattle.player.speciesId];
-      setBattleSprites(activeBattle.player.speciesId, activeBattle.enemy.speciesId);
+      setBattleSprites(
+        activeBattle.player.speciesId,
+        activeBattle.enemy.speciesId,
+        Boolean(activeBattle.player.isShiny)
+      );
       updateBattleHUD();
-      setBattleLog(`🔄 ¡Adelante, ${nextSp.name}!`);
+      setBattleLog(`🔄 ¡Adelante, ${activeBattle.player.isShiny ? '✨ ' : ''}${nextSp.name}!`);
       await wait(900);
       return false;
     }
@@ -666,13 +684,16 @@ async function finishBattle(playerWon) {
     if (res.expRes.leveledUp) msg += ` · ¡Subió a Nv. ${res.expRes.newLevel}!`;
     if (res.newBadge) {
       msg += ` · ¡Ganaste la ${activeBattle.gym.badgeEmoji} ${activeBattle.gym.badgeName}!`;
+      if (game.hasShinyUnlocked()) {
+        msg += ' · ✨ ¡Crianza Shiny de Kanto desbloqueada (50%)!';
+      }
     }
     if (res.unlockedTrophies.length > 0) {
       const names = res.unlockedTrophies.map((t) => `${t.emoji} ${t.name}`).join(', ');
       msg += ` · 🏆 Trofeo desbloqueado: ${names}!`;
     }
     setBattleLog(msg);
-    showToast(msg);
+    showToast(msg, 5000);
   } else {
     game.recordGymDefeat();
     const pName = SPECIES[activeBattle.player.speciesId].name;
@@ -913,10 +934,19 @@ function findPreEvolution(speciesId) {
   );
 }
 
-function buildEvolutionTips(sp) {
+function buildEvolutionTips(sp, isShinyView = false) {
   if (sp.isTrophy) {
+    if (isShinyView) {
+      return [
+        '✨ <strong>Legendario Shiny criable</strong>: al conseguir las 8 medallas puede nacer de un Huevo Misterioso Shiny.',
+        `👑 Llévalo al <strong>Nv. ${MIN_FAREWELL_LEVEL}</strong> y <strong>100% Amistad</strong> para enviarlo a la Pokédex Shiny (+300 💰 y corona 👑).`,
+      ];
+    }
+
     const rule = TROPHY_RULES[sp.id];
-    const tips = ['🏆 <strong>Trofeo Legendario</strong>: solo colección en la Pokédex (no sale en huevos).'];
+    const tips = [
+      '🏆 <strong>Trofeo Legendario</strong>: recompensa en la Pokédex normal (su versión ✨ Shiny sí se puede criar en huevos al tener las 8 medallas).',
+    ];
     if (rule) {
       tips.push(`🎯 Requisito: ${rule.hint}`);
       if (rule.kind === 'farewell') {
@@ -945,7 +975,11 @@ function buildEvolutionTips(sp) {
   const pre = findPreEvolution(sp.id);
 
   if (STARTER_IDS.includes(sp.id)) {
-    tips.push('🥚 Nace directamente al eclosionar un Huevo Misterioso.');
+    tips.push(
+      isShinyView
+        ? '✨ Nace directamente al eclosionar un Huevo Misterioso Shiny (50% de probabilidad tras conseguir las 8 medallas).'
+        : '🥚 Nace directamente al eclosionar un Huevo Misterioso.'
+    );
   } else if (pre) {
     const stoneTxt = pre.reqStone
       ? ` + ${STONES[pre.reqStone].emoji} ${STONES[pre.reqStone].name}`
@@ -1011,38 +1045,50 @@ async function fetchPokeLore(dexId) {
   }
 }
 
-async function openPokemonDetail(speciesId) {
+async function openPokemonDetail(speciesId, isShinyView = false) {
   const sp = SPECIES[speciesId];
   if (!sp) return;
 
-  const isUnlocked = game.data.pokedex.includes(sp.id);
-  const isCrowned = game.data.completedFinals.includes(sp.id);
-  const badgeIcon = sp.isTrophy ? ' 🏆' : isCrowned ? ' 👑' : '';
+  const registered = isShinyView ? (game.data.shinyPokedex || []) : game.data.pokedex;
+  const crowned = isShinyView ? (game.data.shinyCompletedFinals || []) : game.data.completedFinals;
+
+  const isUnlocked = registered.includes(sp.id);
+  const isCrowned = crowned.includes(sp.id);
+  const badgeIcon = !isShinyView && sp.isTrophy ? ' 🏆' : isCrowned ? ' 👑' : '';
+  const shinyTag = isShinyView ? '✨ ' : '';
 
   document.getElementById('detail-name').textContent = isUnlocked
-    ? `${sp.emoji} ${sp.name}${badgeIcon}`
-    : sp.isTrophy
+    ? `${sp.emoji} ${shinyTag}${sp.name}${badgeIcon}`
+    : !isShinyView && sp.isTrophy
       ? '🏆 Trofeo Legendario'
-      : '❓ Pokémon desconocido';
+      : isShinyView
+        ? '✨ Pokémon Shiny desconocido'
+        : '❓ Pokémon desconocido';
   document.getElementById('detail-num').textContent = `#${String(sp.dexId).padStart(3, '0')}`;
 
   const imgEl = document.getElementById('detail-img');
-  imgEl.src = getFallbackSpriteUrl(sp.dexId);
+  imgEl.src = getFallbackSpriteUrl(sp.dexId, isShinyView);
   imgEl.classList.toggle('locked-img', !isUnlocked);
 
   const metaEl = document.getElementById('detail-meta');
   const loreEl = document.getElementById('detail-lore');
   const tipsEl = document.getElementById('detail-tips');
 
-  tipsEl.innerHTML = buildEvolutionTips(sp)
+  tipsEl.innerHTML = buildEvolutionTips(sp, isShinyView)
     .map((t) => `<li>${t}</li>`)
     .join('');
 
   if (!isUnlocked) {
-    metaEl.textContent = sp.isTrophy ? 'Trofeo aún bloqueado' : 'Aún no registrado en tu Pokédex';
-    loreEl.textContent = sp.isTrophy
-      ? 'Cumple el requisito de abajo para desbloquear este Pokémon Legendario como trofeo.'
-      : 'Registra este Pokémon en tu aventura para desbloquear su información oficial de la Pokédex.';
+    metaEl.textContent = isShinyView
+      ? 'Aún no registrado en tu Pokédex Shiny'
+      : sp.isTrophy
+        ? 'Trofeo aún bloqueado'
+        : 'Aún no registrado en tu Pokédex';
+    loreEl.textContent = isShinyView
+      ? 'Consigue las 8 medallas y cría este Pokémon en su forma Shiny para registrarlo aquí.'
+      : sp.isTrophy
+        ? 'Cumple el requisito de abajo para desbloquear este Pokémon Legendario como trofeo.'
+        : 'Registra este Pokémon en tu aventura para desbloquear su información oficial de la Pokédex.';
     openModal(dexDetailModal);
     return;
   }
@@ -1052,37 +1098,80 @@ async function openPokemonDetail(speciesId) {
   openModal(dexDetailModal);
 
   const info = await fetchPokeLore(sp.dexId);
-  metaEl.textContent = info.genus;
+  metaEl.textContent = isShinyView ? `${info.genus} · Variocolor ✨` : info.genus;
   loreEl.textContent = info.lore;
+}
+
+function ensureDexTabs() {
+  const modal = document.getElementById('pokedex-modal');
+  const grid = document.getElementById('pokedex-grid');
+  if (!modal || !grid) return;
+
+  let tabs = document.getElementById('pokedex-mode-tabs');
+  if (!tabs) {
+    tabs = document.createElement('div');
+    tabs.id = 'pokedex-mode-tabs';
+    tabs.className = 'dex-mode-tabs';
+    grid.parentNode.insertBefore(tabs, grid);
+  }
+
+  const unlocked = game.hasShinyUnlocked();
+  if (!unlocked) dexViewMode = 'normal';
+
+  const normalCount = (game.data.pokedex || []).length;
+  const shinyCount = (game.data.shinyPokedex || []).length;
+
+  tabs.innerHTML = `
+    <button type="button" class="glass-btn dex-tab-btn ${dexViewMode === 'normal' ? 'active' : ''}" data-dex-mode="normal">
+      📖 Normal (${normalCount}/${ALL_SPECIES_LIST.length})
+    </button>
+    <button type="button" class="glass-btn dex-tab-btn ${dexViewMode === 'shiny' ? 'active' : ''}" data-dex-mode="shiny" ${unlocked ? '' : 'disabled title="Consigue las 8 medallas para desbloquear la crianza Shiny"'}>
+      ${unlocked ? `✨ Shiny (${shinyCount}/${ALL_SPECIES_LIST.length})` : '🔒 Shiny (8 medallas)'}
+    </button>
+  `;
+
+  tabs.querySelectorAll('[data-dex-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      dexViewMode = btn.dataset.dexMode;
+      renderPokedex();
+    });
+  });
 }
 
 function renderPokedex() {
   const grid = document.getElementById('pokedex-grid');
   if (!grid) return;
-  const registered = game.data.pokedex;
-  const crowned = game.data.completedFinals;
 
-  document.getElementById('dex-subtitle').textContent =
-    `${registered.length} de ${ALL_SPECIES_LIST.length} registrados · ${crowned.length} 👑 · Toca uno para ver su ficha`;
+  ensureDexTabs();
+  const isShinyView = dexViewMode === 'shiny' && game.hasShinyUnlocked();
+  const registered = isShinyView ? (game.data.shinyPokedex || []) : game.data.pokedex;
+  const crowned = isShinyView ? (game.data.shinyCompletedFinals || []) : game.data.completedFinals;
+
+  document.getElementById('dex-subtitle').textContent = isShinyView
+    ? `✨ Shiny: ${registered.length} de ${ALL_SPECIES_LIST.length} registrados · ${crowned.length} 👑 · Toca uno para ver su ficha`
+    : `${registered.length} de ${ALL_SPECIES_LIST.length} registrados · ${crowned.length} 👑 · Toca uno para ver su ficha`;
 
   grid.innerHTML = ALL_SPECIES_LIST.map((sp) => {
     const isUnlocked = registered.includes(sp.id);
     const isCrowned = crowned.includes(sp.id);
-    const imgUrl = getFallbackSpriteUrl(sp.dexId);
-    const cornerBadge = sp.isTrophy
+    const imgUrl = getFallbackSpriteUrl(sp.dexId, isShinyView);
+    const cornerBadge = !isShinyView && sp.isTrophy
       ? '<span class="dex-crown" title="Trofeo Legendario">🏆</span>'
       : isCrowned
         ? '<span class="dex-crown" title="Línea completada">👑</span>'
-        : '';
+        : isShinyView && isUnlocked
+          ? '<span class="dex-crown" title="Shiny registrado">✨</span>'
+          : '';
 
     return `
       <div
-        class="dex-card clickable ${isUnlocked ? 'unlocked' : 'locked'} ${isCrowned || (sp.isTrophy && isUnlocked) ? 'crowned' : ''}"
+        class="dex-card clickable ${isUnlocked ? 'unlocked' : 'locked'} ${isCrowned || (!isShinyView && sp.isTrophy && isUnlocked) ? 'crowned' : ''}"
         data-species-id="${sp.id}"
       >
         ${cornerBadge}
         <img src="${imgUrl}" alt="${isUnlocked ? sp.name : '???'}" loading="lazy" />
-        <div class="dex-name">${isUnlocked ? sp.name : '???'}</div>
+        <div class="dex-name">${isUnlocked ? (isShinyView ? `✨ ${sp.name}` : sp.name) : '???'}</div>
         <div class="dex-num">#${String(sp.dexId).padStart(3, '0')}</div>
       </div>
     `;
@@ -1165,6 +1254,7 @@ function updateUI() {
     eggEl.classList.add('hidden', 'hidden-block');
     spriteEl.classList.remove('hidden', 'hidden-block');
     spriteEl.classList.toggle('sleeping', d.isSleeping);
+    spriteEl.classList.toggle('is-shiny', Boolean(d.isShiny));
 
     eggStats.classList.add('hidden-block');
     pokeStats.classList.remove('hidden-block');
@@ -1174,7 +1264,8 @@ function updateUI() {
       personalityEl.textContent = `${personality.emoji} ${personality.name} · ${personality.desc}`;
     }
 
-    document.getElementById('species-name').textContent = `${sp.emoji} ${sp.name}`;
+    const shinyTag = d.isShiny ? '✨ ' : '';
+    document.getElementById('species-name').textContent = `${sp.emoji} ${shinyTag}${sp.name}`;
     document.getElementById('species-age').textContent = `Nv. ${d.level}`;
 
     // Barra de EXP
@@ -1261,8 +1352,14 @@ async function playHatchSequence() {
 
   isAnimatingEvent = false;
   triggerPetAnimation('jump');
-  spawnFX('🎉', 10);
-  showToast(`🐣 ¡Ha nacido ${hatched.name} y se registró en tu Pokédex!`);
+  const isShiny = Boolean(game.data.isShiny);
+  spawnFX(isShiny ? ['✨', '🌟', '🎉'] : '🎉', isShiny ? 16 : 10);
+  showToast(
+    isShiny
+      ? `✨ ¡INCREÍBLE! ¡Ha nacido ${hatched.name} SHINY y se registró en tu Pokédex Shiny!`
+      : `🐣 ¡Ha nacido ${hatched.name} y se registró en tu Pokédex!`,
+    isShiny ? 5000 : 3200
+  );
 }
 
 async function playEvolutionSequence() {
@@ -1270,8 +1367,10 @@ async function playEvolutionSequence() {
   isAnimatingEvent = true;
 
   const oldSp = game.getCurrentSpecies();
+  const isShiny = Boolean(game.data.isShiny);
+  const shinyTag = isShiny ? '✨ ' : '';
   const stoneMsg = oldSp.reqStone ? ` con la ${STONES[oldSp.reqStone].name}` : '';
-  showToast(`✨ ¡${oldSp.name} está evolucionando${stoneMsg}!`, false);
+  showToast(`✨ ¡${shinyTag}${oldSp.name} está evolucionando${stoneMsg}!`, false);
   sound.playEvolution();
   spawnFX(oldSp.reqStone ? STONES[oldSp.reqStone].emoji : '✨', 12);
   await new Promise((r) => setTimeout(r, 1000));
@@ -1288,8 +1387,8 @@ async function playEvolutionSequence() {
 
   isAnimatingEvent = false;
   triggerPetAnimation('jump');
-  spawnFX('🌟', 12);
-  showToast(`🎉 ¡${oldSp.name} evolucionó a ${evolved.name}! (+150 💰)`);
+  spawnFX(isShiny ? ['✨', '🌟'] : '🌟', isShiny ? 16 : 12);
+  showToast(`🎉 ¡${shinyTag}${oldSp.name} evolucionó a ${shinyTag}${evolved.name}! (+150 💰)`);
 }
 
 async function playFarewellSequence() {
@@ -1297,7 +1396,13 @@ async function playFarewellSequence() {
   isAnimatingEvent = true;
 
   const sp = game.getCurrentSpecies();
-  showToast(`📖 ¡${sp.name} ha sido enviado a la Pokédex! 👑 (+300 💰)`, false);
+  const wasShiny = Boolean(game.data.isShiny);
+  showToast(
+    wasShiny
+      ? `✨ ¡${sp.name} Shiny ha sido enviado a la Pokédex Shiny! 👑 (+300 💰)`
+      : `📖 ¡${sp.name} ha sido enviado a la Pokédex! 👑 (+300 💰)`,
+    false
+  );
   sound.playFarewell();
   spawnFX('✨', 16);
   spriteEl.classList.add('fly-away');
@@ -1500,7 +1605,8 @@ document.getElementById('btn-pokedex')?.addEventListener('click', () => {
 document.getElementById('pokedex-grid')?.addEventListener('click', (e) => {
   const card = e.target.closest('[data-species-id]');
   if (!card) return;
-  openPokemonDetail(card.dataset.speciesId);
+  const isShinyView = dexViewMode === 'shiny' && game.hasShinyUnlocked();
+  openPokemonDetail(card.dataset.speciesId, isShinyView);
 });
 
 document.getElementById('btn-close-dex')?.addEventListener('click', () => closeModal(dexModal));
@@ -1567,9 +1673,10 @@ document.getElementById('btn-sync-now')?.addEventListener('click', async () => {
     updateUI();
     updateAccountUI('Sincronizado ahora mismo ✓');
     showToast('☁️ Partida sincronizada');
-  } catch {
-    updateAccountUI('Error al sincronizar');
-    showToast('⚠️ No se pudo sincronizar con la nube');
+  } catch (err) {
+    const detail = err?.message || 'Error al sincronizar';
+    updateAccountUI(`Error: ${detail}`);
+    showToast(`⚠️ ${detail}`);
   }
 });
 
