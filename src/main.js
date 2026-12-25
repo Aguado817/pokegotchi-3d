@@ -1987,14 +1987,19 @@ syncCareSuppliesUI();
 
 // --- CÓDIGOS SECRETOS (OCULTOS) ---
 (() => {
-  const SECRET_COINS_CODE = 'kanto10k';   // <-- Tu palabra secreta para monedas (minúsculas)
-  const SECRET_ENERGY_CODE = 'energia0';  // <-- Tu palabra secreta para no gastar energía (minúsculas)
+  const SECRET_COINS_CODE = 'kanto10k';    // <-- Tu palabra secreta para monedas (minúsculas)
+  const SECRET_ENERGY_CODE = 'energia0';   // <-- Tu palabra secreta para no gastar energía (minúsculas)
+  const SECRET_HATCH_CODE = 'eclosionar';  // <-- Tu palabra secreta para eclosionar el huevo al instante
   const REWARD_COINS = 10000;
   const ENERGY_CHEAT_KEY = 'pokegotchi_cheat_no_energy';
 
   let noEnergyCheat = localStorage.getItem(ENERGY_CHEAT_KEY) === '1';
   let keyBuffer = '';
-  const maxCodeLen = Math.max(SECRET_COINS_CODE.length, SECRET_ENERGY_CODE.length);
+  const maxCodeLen = Math.max(
+    SECRET_COINS_CODE.length,
+    SECRET_ENERGY_CODE.length,
+    SECRET_HATCH_CODE.length
+  );
 
   // Interceptar entrenar y gimnasios para no gastar ni exigir energía si el cheat está activo
   const origTrain = game.train.bind(game);
@@ -2042,6 +2047,21 @@ syncCareSuppliesUI();
     );
   }
 
+  function unlockInstantHatch() {
+    if (isAnimatingEvent) return;
+    if (!game.data.isEgg) {
+      showToast('🥚 No tienes ningún huevo activo ahora mismo');
+      return;
+    }
+    game.data.eggProgress = 100;
+    game.data.lastEggPetAt = 0;
+    if (typeof game.save === 'function') game.save();
+    sound?.playExplore?.(true);
+    spawnFX(['🥚', '✨'], 10);
+    updateUI();
+    showToast('🥚 ¡Huevo al 100%! Ya puedes pulsar Eclosionar');
+  }
+
   function tryCheatCode(raw) {
     const code = (raw || '').trim().toLowerCase();
     if (code === SECRET_COINS_CODE) {
@@ -2050,6 +2070,10 @@ syncCareSuppliesUI();
     }
     if (code === SECRET_ENERGY_CODE) {
       toggleNoEnergyCheat();
+      return true;
+    }
+    if (code === SECRET_HATCH_CODE) {
+      unlockInstantHatch();
       return true;
     }
     return false;
@@ -2068,6 +2092,9 @@ syncCareSuppliesUI();
     } else if (keyBuffer.endsWith(SECRET_ENERGY_CODE)) {
       keyBuffer = '';
       toggleNoEnergyCheat();
+    } else if (keyBuffer.endsWith(SECRET_HATCH_CODE)) {
+      keyBuffer = '';
+      unlockInstantHatch();
     }
   });
 
