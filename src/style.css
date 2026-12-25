@@ -1459,3 +1459,26 @@ body.habitat-league_summit #bg-layer {
     url('/habitats/league_summit.png'),
     linear-gradient(180deg, #b45309 0%, #f59e0b 45%, #fde68a 75%, #fef3c7 100%);
 }
+
+/* Brillo sutil para Pokémon Shiny */
+.pokemon-sprite.is-shiny {
+  filter: drop-shadow(0 0 14px rgba(250, 204, 21, 0.78)) drop-shadow(0 10px 14px rgba(0, 0, 0, 0.32));
+}
+
+/* Pestañas Normal / Shiny en la Pokédex */
+.dex-mode-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dex-tab-btn.active {
+  background: rgba(250, 204, 21, 0.28);
+  border-color: rgba(250, 204, 21, 0.9);
+  color: #fef08a;
+}
+
+.dex-tab-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
