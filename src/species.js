@@ -396,8 +396,9 @@ export function getSpriteUrl(dexId, isShiny = false) {
   return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/${shinyPath}${dexId}.gif`;
 }
 
-export function getBackSpriteUrl(dexId) {
-  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/back/${dexId}.gif`;
+export function getBackSpriteUrl(dexId, isShiny = false) {
+  const shinyPath = isShiny ? 'shiny/' : '';
+  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/back/${shinyPath}${dexId}.gif`;
 }
 
 export function getFallbackSpriteUrl(dexId, isShiny = false) {
