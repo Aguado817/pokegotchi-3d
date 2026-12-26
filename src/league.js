@@ -88,13 +88,23 @@ export function getLeagueStageConfig(stageIndex) {
 export function buildLeagueEnemyParty(stageIndex) {
   const cfg = getLeagueStageConfig(stageIndex);
   if (!cfg) return [];
+
+  // Compensación de PS frente a la nueva escala de Hiperrayo (135 de potencia)
+  const stageHpMult = 1.12 + Math.max(0, Math.min(4, stageIndex)) * 0.04;
+
   return cfg.team.slice(0, ENEMY_PARTY_SIZE).map((speciesId, idx) => {
     const baseLevel = idx === 0 ? cfg.levels[0] : cfg.levels[1];
-    return computeFighterStats({
+    const fighter = computeFighterStats({
       speciesId: SPECIES[speciesId] ? speciesId : 'dragonite',
       level: baseLevel,
       isEnemy: true,
     });
+    const boostedHp = Math.round(fighter.maxHp * stageHpMult);
+    return {
+      ...fighter,
+      maxHp: boostedHp,
+      hp: boostedHp,
+    };
   });
 }
 
