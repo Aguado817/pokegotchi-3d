@@ -334,6 +334,32 @@ function wait(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function pickEnemyMove(battle) {
+  const available = battle.enemy.moves.filter((m) => m.pp > 0);
+  if (available.length === 0) return battle.enemy.moves[0];
+
+  const playerHpRatio = battle.player.hp / Math.max(1, battle.player.maxHp);
+  const canUseUltimate =
+    playerHpRatio <= 0.65 || (battle.mode === 'league' && battle.stageIndex >= 2);
+
+  const nonUlt = available.filter((m) => m.tier !== 3);
+  const pool = !canUseUltimate && nonUlt.length > 0 ? nonUlt : available;
+
+  const weighted = [];
+  for (const m of pool) {
+    let weight = 1;
+    if (m.tier === 2) weight = 4;
+    else if (m.tier === 1) weight = 2;
+    else if (m.kind === 'boost') weight = battle.enemy.atkStage < 2 ? 1 : 0.2;
+    else if (m.tier === 3) weight = playerHpRatio <= 0.4 ? 3 : 1.5;
+
+    const copies = Math.max(1, Math.round(weight * 2));
+    for (let i = 0; i < copies; i++) weighted.push(m);
+  }
+
+  return weighted[Math.floor(Math.random() * weighted.length)] || available[0];
+}
+
 function buildLeagueSnapshotFromBattle() {
   if (!activeBattle || activeBattle.mode !== 'league') return [];
   return activeBattle.playerParty.map((f) => ({
@@ -717,9 +743,7 @@ async function handlePlayerMove(moveIdx) {
   activeBattle.busy = true;
   renderBattleMoves();
 
-  const enemyMoves = activeBattle.enemy.moves.filter((m) => m.pp > 0);
-  const enemyMove = enemyMoves[Math.floor(Math.random() * enemyMoves.length)] || activeBattle.enemy.moves[0];
-
+  const enemyMove = pickEnemyMove(activeBattle);
   const playerFirst = activeBattle.player.spd >= activeBattle.enemy.spd;
 
   if (playerFirst) {
@@ -790,8 +814,7 @@ async function handleBattlePotion() {
   setBattleLog(`🧴 Usaste una Poción (-50 💰). ¡${SPECIES[activeBattle.player.speciesId].name} recuperó ${heal} PS!`);
   await wait(950);
 
-  const enemyMoves = activeBattle.enemy.moves.filter((m) => m.pp > 0);
-  const enemyMove = enemyMoves[Math.floor(Math.random() * enemyMoves.length)] || activeBattle.enemy.moves[0];
+  const enemyMove = pickEnemyMove(activeBattle);
   const playerKO = await executeAttack(activeBattle.enemy, activeBattle.player, enemyMove, false);
   if (playerKO) {
     const allPlayerDown = await handlePlayerKO();
