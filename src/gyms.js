@@ -147,6 +147,7 @@ export function getEvolutionStage(speciesId) {
 export function buildMovesForSpecies(speciesId, level) {
   const sp = SPECIES[speciesId] || SPECIES.bulbasaur;
   const spec = SPECIAL_MOVE_BY_TYPE[sp.type] || SPECIAL_MOVE_BY_TYPE.normal;
+  const isHyperBeam = level >= 20;
 
   return [
     {
@@ -154,28 +155,31 @@ export function buildMovesForSpecies(speciesId, level) {
       name: 'Placaje',
       emoji: '💨',
       kind: 'damage',
-      power: 38,
+      tier: 1,
+      power: 35,
       accuracy: 100,
       maxPp: 20,
       pp: 20,
-      desc: 'Ataque seguro',
+      desc: 'Base segura (1x)',
     },
     {
       id: 'signature',
       name: spec.name,
       emoji: spec.emoji,
       kind: 'damage',
-      power: 54,
-      accuracy: 92,
+      tier: 2,
+      power: 72,
+      accuracy: 95,
       maxPp: 10,
       pp: 10,
-      desc: 'Ataque potente',
+      desc: 'Ataque elemental (~2x)',
     },
     {
       id: 'boost',
       name: 'Foco Energía',
       emoji: '🛡️',
       kind: 'boost',
+      tier: 0,
       power: 0,
       accuracy: 100,
       maxPp: 6,
@@ -184,14 +188,15 @@ export function buildMovesForSpecies(speciesId, level) {
     },
     {
       id: 'ultimate',
-      name: level >= 20 ? 'Hiperrayo' : 'Golpe Crítico',
+      name: isHyperBeam ? 'Hiperrayo' : 'Golpe Crítico',
       emoji: '⭐',
       kind: 'damage',
-      power: level >= 20 ? 78 : 66,
+      tier: 3,
+      power: isHyperBeam ? 135 : 105,
       accuracy: 78,
       maxPp: 3,
       pp: 3,
-      desc: 'Gran daño (78% prec.)',
+      desc: isHyperBeam ? 'Devastador (78% prec.)' : 'Gran daño (78% prec.)',
     },
   ];
 }
@@ -290,23 +295,37 @@ export function createGymEncounter(gymId, currentWins) {
 }
 
 export function calculateDamage(attacker, defender, move) {
-  const hitRoll = Math.random() * 100;
-  if (hitRoll > move.accuracy) {
+  const accuracy = Number(move.accuracy ?? 100);
+  if (accuracy <= 0) {
     return { hit: false, damage: 0, crit: false };
   }
+  if (accuracy < 100) {
+    const hitRoll = Math.random() * 100;
+    if (hitRoll > accuracy) {
+      return { hit: false, damage: 0, crit: false };
+    }
+  }
 
-  const atkMult = 1 + attacker.atkStage * 0.2;
-  const defMult = 1 + defender.defStage * 0.2;
-  const effectiveAtk = attacker.atk * atkMult;
-  const effectiveDef = Math.max(8, defender.def * defMult);
+  const atkMult = 1 + (attacker.atkStage || 0) * 0.18;
+  const defMult = 1 + (defender.defStage || 0) * 0.18;
+  const effectiveAtk = Math.max(1, attacker.atk * atkMult);
+  const effectiveDef = Math.max(10, defender.def * defMult);
 
-  const crit = Math.random() < attacker.critChance;
-  const variance = 0.88 + Math.random() * 0.24;
-  const raw = ((move.power * (effectiveAtk / effectiveDef)) / 2.2 + 4) * variance * (crit ? 1.5 : 1);
+  // Evita que un crítico rompa la jerarquía de potencia en ataques básicos o definitivos
+  const crit =
+    move.tier !== 1 &&
+    move.tier !== 3 &&
+    Math.random() < (attacker.critChance || 0) * 0.6;
+  const critMult = crit ? 1.22 : 1;
+
+  // Varianza estrecha por tier para que Placaje < Elemental < Hiperrayo
+  const variance = 0.94 + Math.random() * 0.12;
+  const ratio = effectiveAtk / effectiveDef;
+  const raw = ((move.power * ratio) / 2.65) * variance * critMult;
 
   return {
     hit: true,
-    damage: Math.max(3, Math.round(raw)),
+    damage: Math.max(4, Math.round(raw)),
     crit,
   };
 }
