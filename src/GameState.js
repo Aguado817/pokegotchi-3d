@@ -408,6 +408,18 @@ export class GameState {
     merged.unlockedHabitats = Array.isArray(parsed?.unlockedHabitats)
       ? [...new Set(['meadow', ...parsed.unlockedHabitats.filter((id) => Boolean(HABITATS[id]))])]
       : ['meadow'];
+
+    // Garantía retroactiva: si ya ganó la Liga al menos 1 vez, asegurar el hábitat exclusivo
+    if (merged.leagueWins >= 1) {
+      merged.leagueRewards.championTitle = true;
+      if (!merged.leagueRewards.unlockedHabitats.includes('league_summit')) {
+        merged.leagueRewards.unlockedHabitats.push('league_summit');
+      }
+      if (!merged.unlockedHabitats.includes('league_summit')) {
+        merged.unlockedHabitats.push('league_summit');
+      }
+    }
+
     merged.activeHabitat =
       HABITATS[parsed?.activeHabitat] && merged.unlockedHabitats.includes(parsed.activeHabitat)
         ? parsed.activeHabitat
@@ -1599,6 +1611,16 @@ export class GameState {
             (this.data.leagueRewards.rareCandies || 0) + pack.rotatingReward.amount;
         }
         this.data.leagueRotationIdx = pack.nextRotationIdx;
+      }
+    }
+
+    if (this.data.leagueWins >= 1) {
+      this.data.leagueRewards.championTitle = true;
+      if (!this.data.leagueRewards.unlockedHabitats.includes('league_summit')) {
+        this.data.leagueRewards.unlockedHabitats.push('league_summit');
+      }
+      if (!this.data.unlockedHabitats.includes('league_summit')) {
+        this.data.unlockedHabitats.push('league_summit');
       }
     }
 
