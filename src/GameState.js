@@ -13,6 +13,7 @@ import {
 import { loadCloudSave, upsertCloudSave } from './cloudSave.js';
 
 const STORAGE_KEY = 'pokegotchi_save_v3';
+const OVERWRITE_BACKUP_KEY = 'pokegotchi_before_cloud_load_v1';
 export const MAX_EXPLORES_PER_DAY = 5;
 export const MAX_EGG_EXPLORES_PER_DAY = 3;
 export const MAX_POKE_EXPLORES_PER_DAY = 5;
@@ -219,7 +220,6 @@ export class GameState {
       : 0;
     const lastExploreAt = Math.max(0, Number(existing?.lastExploreAt) || 0);
 
-    // Excluir Pokémon muertos hasta tener registrados todos los demás starters
     const aliveStarters = STARTER_IDS.filter((id) => !deadStarters.includes(id));
     const hasAllOtherStarters =
       aliveStarters.length === 0 || aliveStarters.every((id) => pokedex.includes(id));
@@ -232,7 +232,6 @@ export class GameState {
     const legendaryShinyPool = SHINY_LEGENDARY_IDS.filter((id) => Boolean(SPECIES[id]));
     let shinyBasePool = [...new Set([...normalBasePool, ...legendaryShinyPool])];
 
-    // Aplicar incienso si hay uno activo y consumirlo al generar el nuevo huevo
     const incense = ['fire', 'water', 'electric'].includes(existing?.activeIncense)
       ? existing.activeIncense
       : null;
@@ -244,7 +243,6 @@ export class GameState {
       if (filteredShiny.length > 0) shinyBasePool = filteredShiny;
     }
 
-    // Crianza Shiny desbloqueada al conseguir las 8 medallas (50% probabilidad)
     const canBreedShiny = badges.length >= 8;
     const unseenNormal = normalBasePool.filter((id) => !pokedex.includes(id));
     const unseenShiny = canBreedShiny ? shinyBasePool.filter((id) => !shinyPokedex.includes(id)) : [];
@@ -453,7 +451,6 @@ export class GameState {
     merged.lastExploreAt = Math.max(0, Number(parsed?.lastExploreAt) || 0);
 
     merged.speciesId = migrateLegacySpeciesId(merged.speciesId);
-    // Permitir legendarios trofeo SOLO si son Shiny
     if (!SPECIES[merged.speciesId] || (SPECIES[merged.speciesId].isTrophy && !merged.isShiny)) {
       merged.speciesId = STARTER_IDS[0];
       merged.isEgg = true;
@@ -485,8 +482,12 @@ export class GameState {
       if (merged.level >= MAX_LEVEL) merged.exp = 0;
     }
 
-    merged.ageHours = Number(merged.ageHours) || 0;
-    merged.lastUpdated = Number(merged.lastUpdated) || Date.now();
+    merged.ageHours = Number(parsed?.ageHours) || 0;
+    merged.lastUpdated = Math.max(
+      Number(parsed?.lastUpdated) || 0,
+      Number(parsed?.updatedAt) || 0,
+      Date.now()
+    );
     return merged;
   }
 
@@ -502,6 +503,33 @@ export class GameState {
     } catch {
       this.hadLocalSave = false;
       return this.createNewEggData();
+    }
+  }
+
+  saveBackupBeforeOverwrite(snapshot) {
+    try {
+      if (!snapshot) return;
+      localStorage.setItem(
+        OVERWRITE_BACKUP_KEY,
+        JSON.stringify({ backedUpAt: Date.now(), data: snapshot })
+      );
+    } catch {
+      // Ignorar errores de cuota
+    }
+  }
+
+  restoreOverwriteBackup() {
+    try {
+      const raw = localStorage.getItem(OVERWRITE_BACKUP_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed?.data) return false;
+      this.data = this.normalizeData(parsed.data);
+      this.hadLocalSave = true;
+      this.save({ syncCloud: false });
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -570,6 +598,18 @@ export class GameState {
     );
   }
 
+  getProgressScore(save) {
+    if (!save) return 0;
+    return (
+      (save.leagueWins || 0) * 10000 +
+      (save.badges?.length || 0) * 1000 +
+      (save.shinyPokedex?.length || 0) * 300 +
+      (save.pokedex?.length || 0) * 100 +
+      (save.level || 1) * 10 +
+      Math.floor((save.coins || 0) / 100)
+    );
+  }
+
   async syncWithCloud() {
     if (!this.cloudUserId) return null;
 
@@ -578,28 +618,32 @@ export class GameState {
 
     if (remote?.saveData) {
       const normalizedRemote = this.normalizeData(remote.saveData);
-      const remoteUpdated = Math.max(Number(normalizedRemote.lastUpdated) || 0, remote.updatedAt || 0);
-      const localWins = Number(this.data.leagueWins) || 0;
-      const remoteWins = Number(normalizedRemote.leagueWins) || 0;
+      const remoteUpdated = Math.max(
+        Number(remote.saveData?.lastUpdated) || 0,
+        Number(remote.saveData?.updatedAt) || 0,
+        Number(remote.updatedAt) || 0
+      );
 
-      const localIsEmpty = !this.hadLocalSave || !this.hasRealProgress(this.data);
+      const localHasProgress = this.hadLocalSave && this.hasRealProgress(this.data);
       const remoteHasProgress = this.hasRealProgress(normalizedRemote);
 
-      if (remoteUpdated >= localUpdated || (localIsEmpty && remoteHasProgress)) {
+      const localScore = this.getProgressScore(this.data);
+      const remoteScore = this.getProgressScore(normalizedRemote);
+
+      const timeMarginMs = 5000;
+      const remoteIsNewer = remoteUpdated > localUpdated + timeMarginMs;
+      const localIsClearlyAhead = localHasProgress && localScore > remoteScore + 500;
+
+      if ((!localHasProgress && remoteHasProgress) || (remoteIsNewer && !localIsClearlyAhead)) {
+        this.saveBackupBeforeOverwrite(this.data);
         this.data = normalizedRemote;
         this.hadLocalSave = true;
-        if (localWins > this.data.leagueWins) {
-          this.data.leagueWins = localWins;
-        }
         this.applyElapsedTime({ syncCloud: false });
         this.save({ syncCloud: false });
         if (typeof this.onCloudSync === 'function') {
           this.onCloudSync('loaded');
         }
         return 'loaded';
-      }
-      if (remoteWins > localWins) {
-        this.data.leagueWins = remoteWins;
       }
     }
 
@@ -949,7 +993,6 @@ export class GameState {
       this.data.releasedSpecies.push(finishedId);
     }
 
-    // Contabilizar despedida por tipo para las Aves Legendarias
     if (!this.data.farewellsByType) this.data.farewellsByType = createEmptyFarewellsByType();
     if (finishedSp.type === 'fire') {
       this.data.farewellsByType.fire = (this.data.farewellsByType.fire || 0) + 1;
