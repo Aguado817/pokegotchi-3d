@@ -1293,7 +1293,6 @@ function updateUI() {
     document.getElementById('species-name').textContent = `${sp.emoji} ${shinyTag}${sp.name}`;
     document.getElementById('species-age').textContent = `Nv. ${d.level}`;
 
-    // Barra de EXP
     const expNeeded = game.getExpForNextLevel(d.level);
     const expPct = game.getExpProgressPercent();
     document.getElementById('bar-exp').style.width = `${expPct}%`;
@@ -1842,11 +1841,23 @@ loadCurrentSprite();
 updateUI();
 initAuth();
 
-setInterval(() => {
-  if (!isAnimatingEvent && !activeBattle) {
-    game.applyElapsedTime();
-    updateUI();
+function refreshElapsedOnResume() {
+  if (isAnimatingEvent || activeBattle) return;
+  game.applyElapsedTime();
+  updateUI();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    refreshElapsedOnResume();
   }
+});
+
+window.addEventListener('pageshow', refreshElapsedOnResume);
+window.addEventListener('focus', refreshElapsedOnResume);
+
+setInterval(() => {
+  refreshElapsedOnResume();
 }, 5000);
 
 // --- AVISO DE PELIGRO CRÍTICO Y MUERTE (HAMBRE 0% + HIGIENE 0%) ---
@@ -2010,9 +2021,9 @@ syncCareSuppliesUI();
 
 // --- CÓDIGOS SECRETOS (OCULTOS) ---
 (() => {
-  const SECRET_COINS_CODE = 'kanto10k';    // <-- Tu palabra secreta para monedas (minúsculas)
-  const SECRET_ENERGY_CODE = 'energia0';   // <-- Tu palabra secreta para no gastar energía (minúsculas)
-  const SECRET_HATCH_CODE = 'eclosionar';  // <-- Tu palabra secreta para eclosionar el huevo al instante
+  const SECRET_COINS_CODE = 'kanto10k';
+  const SECRET_ENERGY_CODE = 'energia0';
+  const SECRET_HATCH_CODE = 'eclosionar';
   const REWARD_COINS = 10000;
   const ENERGY_CHEAT_KEY = 'pokegotchi_cheat_no_energy';
 
@@ -2024,7 +2035,6 @@ syncCareSuppliesUI();
     SECRET_HATCH_CODE.length
   );
 
-  // Interceptar entrenar y gimnasios para no gastar ni exigir energía si el cheat está activo
   const origTrain = game.train.bind(game);
   game.train = () => {
     if (!noEnergyCheat) return origTrain();
@@ -2102,7 +2112,6 @@ syncCareSuppliesUI();
     return false;
   }
 
-  // 1. En PC: escribir el código directamente con el teclado
   window.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -2121,7 +2130,6 @@ syncCareSuppliesUI();
     }
   });
 
-  // 2. En móvil: 7 toques rápidos sobre el nombre del Pokémon/Huevo
   const speciesTitle = document.getElementById('species-name');
   let tapCount = 0;
   let tapTimer = null;
