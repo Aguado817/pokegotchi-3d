@@ -495,11 +495,16 @@ export class GameState {
     }
 
     merged.ageHours = Number(parsed?.ageHours) || 0;
-    merged.lastUpdated = Math.max(
-      Number(parsed?.lastUpdated) || 0,
-      Number(parsed?.updatedAt) || 0,
-      Date.now()
-    );
+
+    // Conserva el timestamp real del guardado para no borrar el tiempo dormido
+    const parsedLastUpdated = Number(parsed?.lastUpdated);
+    const parsedUpdatedAt = Number(parsed?.updatedAt);
+    const validLastUpdated =
+      Number.isFinite(parsedLastUpdated) && parsedLastUpdated > 0 ? parsedLastUpdated : 0;
+    const validUpdatedAt =
+      Number.isFinite(parsedUpdatedAt) && parsedUpdatedAt > 0 ? parsedUpdatedAt : 0;
+
+    merged.lastUpdated = validLastUpdated || validUpdatedAt || Date.now();
     return merged;
   }
 
